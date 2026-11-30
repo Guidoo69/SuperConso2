@@ -59,6 +59,91 @@ small{color:var(--mut)}
 </style>
 </head>
 <body>
+<script type="text/plain" id="gsCode">/**
+ * Passerelle Google Sheets pour l'application « Suivi conso électrique & DJU ».
+ * À coller dans Extensions → Apps Script de ta feuille Google, puis à déployer
+ * comme « Application Web » (Exécuter en tant que : moi ; Accès : tout le monde).
+ *
+ * Change le jeton ci-dessous : c'est le mot de passe que l'application enverra.
+ */
+const TOKEN = 'remplace-moi-par-un-mot-de-passe';
+
+function sheet_(name, header) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.getRange('A:A').setNumberFormat('@');          // dates gardées en texte AAAA-MM-JJ
+    sh.appendRow(header);
+  }
+  return sh;
+}
+const releves_ = () => sheet_('releves', ['date', 'index']);
+const config_  = () => sheet_('config', ['cle', 'valeur']);
+
+function out_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function readReadings_() {
+  return releves_().getDataRange().getValues().slice(1)
+    .filter(r => r[0] !== '' && r[1] !== '')
+    .map(r => ({
+      d: r[0] instanceof Date ? Utilities.formatDate(r[0], 'Europe/Paris', 'yyyy-MM-dd') : String(r[0]).slice(0, 10),
+      i: Number(String(r[1]).replace(',', '.'))
+    }))
+    .filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r.d) && !isNaN(r.i))
+    .sort((a, b) => a.d < b.d ? -1 : 1);
+}
+function writeReadings_(list) {
+  const sh = releves_();
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).clearContent();
+  list = list.slice().sort((a, b) => a.d < b.d ? -1 : 1);
+  if (list.length) sh.getRange(2, 1, list.length, 2).setValues(list.map(r => [r.d, r.i]));
+}
+function readConfig_() {
+  const v = config_().getDataRange().getValues().slice(1).find(r => r[0] === 'reglages');
+  try { return v ? JSON.parse(v[1]) : null; } catch (e) { return null; }
+}
+function writeConfig_(obj) {
+  const sh = config_(), rows = sh.getDataRange().getValues();
+  const k = rows.findIndex(r => r[0] === 'reglages');
+  if (k > 0) sh.getRange(k + 1, 2).setValue(JSON.stringify(obj));
+  else sh.appendRow(['reglages', JSON.stringify(obj)]);
+}
+
+function doGet(e) {
+  if ((e.parameter.token || '') !== TOKEN) return out_({error: 'jeton invalide'});
+  return out_({readings: readReadings_(), config: readConfig_()});
+}
+
+function doPost(e) {
+  let b;
+  try { b = JSON.parse(e.postData.contents); } catch (err) { return out_({error: 'requête illisible'}); }
+  if ((b.token || '') !== TOKEN) return out_({error: 'jeton invalide'});
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    let list = readReadings_();
+    if (b.op === 'set') {                       // ajout ou correction d'un relevé
+      list = list.filter(r => r.d !== b.d).concat([{d: b.d, i: Number(b.i)}]);
+      writeReadings_(list);
+    } else if (b.op === 'del') {                // suppression d'un relevé
+      writeReadings_(list.filter(r => r.d !== b.d));
+    } else if (b.op === 'replace') {            // remplacement complet (import, première connexion)
+      writeReadings_(b.readings || []);
+    } else if (b.op === 'config') {             // réglages de l'application
+      writeConfig_(b.config || {});
+    } else {
+      return out_({error: 'opération inconnue'});
+    }
+    return out_({ok: true, readings: readReadings_(), config: readConfig_()});
+  } finally {
+    lock.releaseLock();
+  }
+}
+</script>
+
 <header>
   <h1>Consommation électrique et degrés-jours</h1>
   <p class="sub">Relevés d'index → conso par période de 7 jours, comparée aux DJU (méthode météo, base réglable).</p>
@@ -123,6 +208,30 @@ small{color:var(--mut)}
       <div class="hcoef" id="kilnOut" style="margin-bottom:12px"></div>
       <small>Couvert : part de l'année couverte par les relevés. DJU : valeurs réelles, complétées par les DJU moyens pour les jours à venir (≈). Conso : mesurée + jours manquants estimés par le modèle × DJU moyens (≈ : provisoire).</small>
     </div>
+    <div class="card">
+      <h2>Synchronisation Google Sheets</h2>
+      <p class="msg" id="sySt" style="margin-top:0">Non connecté : les données restent dans ce navigateur.</p>
+      <label for="syU">Adresse de l'application Web Google</label>
+      <input id="syU" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+      <label for="syT">Jeton (mot de passe du script)</label>
+      <input id="syT" type="password" autocomplete="off">
+      <div class="row" style="margin-top:10px">
+        <button id="syC">Connecter</button>
+        <button class="ghost" id="syD">Déconnecter</button>
+      </div>
+      <div style="margin-top:8px"><button class="ghost" id="syL">Copier le lien de configuration</button></div>
+      <small>Ce lien configure un autre appareil en un clic. Il contient le jeton : ne l'envoie qu'aux personnes qui peuvent modifier tes relevés.</small>
+      <details style="margin-top:10px"><summary>Mise en place (une seule fois)</summary>
+        <ol style="padding-left:20px;font-size:14px">
+          <li>Crée une feuille Google Sheets vide.</li>
+          <li>Menu Extensions → Apps Script. Remplace le contenu par le script ci-dessous et change le jeton (ligne <code>TOKEN</code>).</li>
+          <li>Déployer → Nouveau déploiement → type « Application Web ». Exécuter en tant que : moi. Qui a accès : tout le monde. Autorise l'accès quand Google le demande.</li>
+          <li>Copie l'adresse qui finit par <code>/exec</code>, colle-la ci-dessus avec ton jeton, puis Connecter.</li>
+        </ol>
+        <button class="ghost" id="syCopy">Copier le script</button>
+        <pre style="font-size:12px;max-height:220px;overflow:auto;background:var(--bg);padding:8px;border-radius:6px" id="syCode"></pre>
+      </details>
+    </div>
   </aside>
   <main>
     <div class="card">
@@ -167,7 +276,9 @@ const ds = n => new Date(n*DAY).toISOString().slice(0,10);
 const fr = n => { const s = ds(n); return s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(2,4); };
 const nf = (x, d=0) => x == null || isNaN(x) ? '–' : x.toLocaleString('fr-FR', {minimumFractionDigits:d, maximumFractionDigits:d});
 const load = (k, def) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch(e) { return def; } };
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} };
+const CFG_KEYS = ['loc', 'base', 'talon', 'winter', 'kva', 'priceIn', 'aboIn', 'kilnN', 'kilnE', 'surf'];
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {}
+  if (typeof cfgChanged === 'function' && CFG_KEYS.includes(k.slice(5))) cfgChanged(); };
 
 let readings = load('cdju.readings', []);   // [{d:'YYYY-MM-DD', i:number}]
 let loc = load('cdju.loc', null);           // {name, lat, lon}
@@ -242,11 +353,11 @@ $('fAdd').addEventListener('submit', e => {
   const bad = (k > 0 && readings[k-1].i > i) || (k < readings.length-1 && readings[k+1].i < i);
   $('mAdd').className = 'msg' + (bad ? ' err' : '');
   $('mAdd').textContent = bad ? 'Attention : index non croissant par rapport aux relevés voisins.' : 'Relevé enregistré.';
-  $('ix').value = ''; save('cdju.readings', readings); render(); autoDju();
+  $('ix').value = ''; save('cdju.readings', readings); render(); autoDju(); syncOp({op:'set', d, i});
 });
 $('tR').addEventListener('click', e => {
   const d = e.target.dataset.del; if (!d) return;
-  readings = readings.filter(r => r.d !== d); save('cdju.readings', readings); render();
+  readings = readings.filter(r => r.d !== d); save('cdju.readings', readings); render(); syncOp({op:'del', d});
 });
 
 /* ---- import / export ---- */
@@ -268,7 +379,7 @@ $('fileImp').addEventListener('change', async e => {
     if (isNaN(i)) continue;
     readings = readings.filter(r => r.d !== d); readings.push({d, i}); n++;
   }
-  sortR(); save('cdju.readings', readings); $('mAdd').className='msg'; $('mAdd').textContent = n + ' relevé(s) importé(s).';
+  sortR(); save('cdju.readings', readings); syncOp({op:'replace', readings}); $('mAdd').className='msg'; $('mAdd').textContent = n + ' relevé(s) importé(s).';
   e.target.value = ''; render(); autoDju();
 });
 
@@ -362,6 +473,70 @@ function forecast(R) {
   return {start: t0, end: t0 + 7, dju, tm, kwh: R ? kwh : null};
 }
 let tm; const autoDju = () => { clearTimeout(tm); tm = setTimeout(() => { if (loc && readings.length > 1) updateDju(); }, 400); };
+
+/* ---- synchronisation Google Sheets (Apps Script) ---- */
+let sy = load('cdju.sync', null);   // {u, t}
+const syMsg = (t, err) => { $('sySt').textContent = t; $('sySt').className = 'msg' + (err ? ' err' : ''); };
+const localCfg = () => { const c = {}; for (const k of CFG_KEYS) c[k] = load('cdju.' + k, null); return c; };
+async function syGet() {
+  const r = await fetch(sy.u + (sy.u.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(sy.t));
+  const j = await r.json(); if (j.error) throw new Error(j.error); return j;
+}
+async function syPost(body) {
+  const r = await fetch(sy.u, {method: 'POST', body: JSON.stringify(Object.assign({token: sy.t}, body))});   // text/plain : pas de pré-requête CORS
+  const j = await r.json(); if (j.error) throw new Error(j.error); return j;
+}
+function applyRemote(j) {
+  const rem = (j.readings || []).map(r => ({d: r.d, i: +r.i}));
+  if (JSON.stringify(rem) !== JSON.stringify(readings)) { readings = rem; save('cdju.readings', readings); render(); autoDju(); }
+  if (j.config && JSON.stringify(j.config) !== JSON.stringify(localCfg())) {   // réglages venant d'un autre appareil
+    for (const k of CFG_KEYS) try { j.config[k] == null ? localStorage.removeItem('cdju.' + k) : localStorage.setItem('cdju.' + k, JSON.stringify(j.config[k])); } catch(e) {}
+    location.reload();
+  }
+}
+async function syLoad(first) {
+  if (!sy) return;
+  syMsg('Synchronisation…');
+  try {
+    let j = await syGet();
+    const dirty = load('cdju.dirty', false);
+    if ((first || dirty) && readings.length) {        // fusion : relevés locaux + distants (le distant l'emporte à date égale)
+      const m = new Map(readings.map(r => [r.d, r]));
+      for (const r of j.readings || []) m.set(r.d, {d: r.d, i: +r.i});
+      const merged = [...m.values()].sort((a,b) => a.d < b.d ? -1 : 1);
+      j = await syPost({op: 'replace', readings: merged});
+    }
+    if (first && !j.config) j = await syPost({op: 'config', config: localCfg()});
+    save('cdju.dirty', false);
+    applyRemote(j);
+    syMsg('Synchronisé avec Google Sheets (' + readings.length + ' relevés).');
+  } catch(err) { syMsg('Échec de la synchronisation : ' + err.message, true); }
+}
+async function syncOp(body) {
+  if (!sy) return;
+  try { const j = await syPost(body); save('cdju.dirty', false); syMsg('Synchronisé avec Google Sheets (' + (j.readings || []).length + ' relevés).'); }
+  catch(err) { save('cdju.dirty', true); syMsg('Modification gardée ici, pas encore envoyée (' + err.message + '). Nouvel essai au prochain chargement.', true); }
+}
+let cfgT; function cfgChanged() { if (!sy) return; clearTimeout(cfgT); cfgT = setTimeout(() => syncOp({op: 'config', config: localCfg()}), 800); }
+$('syC').addEventListener('click', () => {
+  const u = $('syU').value.trim(), t = $('syT').value;
+  if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(u)) { syMsg('L\'adresse doit commencer par https://script.google.com/', true); return; }
+  sy = {u, t}; save('cdju.sync', sy); syLoad(true);
+});
+$('syD').addEventListener('click', () => { sy = null; save('cdju.sync', null); syMsg('Déconnecté : les données restent dans ce navigateur.'); });
+$('syL').addEventListener('click', async () => {
+  if (!sy) { syMsg('Connecte-toi d\'abord.', true); return; }
+  const link = location.href.split('#')[0] + '#sync=' + btoa(unescape(encodeURIComponent(JSON.stringify(sy))));
+  try { await navigator.clipboard.writeText(link); syMsg('Lien copié. Ouvre-le sur l\'autre appareil.'); } catch(e) { syMsg('Copie impossible ; lien : ' + link); }
+});
+$('syCode').textContent = $('gsCode').textContent.replace(/<\\\//g, '</');
+$('syCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('syCode').textContent); $('syCopy').textContent = 'Script copié'; } catch(e) {} });
+let syNew = false;
+if (location.hash.startsWith('#sync=')) {                 // configuration par lien
+  try { sy = JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(6))))); save('cdju.sync', sy); syNew = true; } catch(e) {}
+  history.replaceState(null, '', location.pathname + location.search);
+}
+if (sy) { $('syU').value = sy.u; $('syT').value = sy.t; }
 
 /* ---- calcul ---- */
 function indexAt(n) {
@@ -618,7 +793,7 @@ function render() {
     });
   }
 }
-window.addEventListener('load', () => { render(); updateTariff(); autoDju(); if (loc && !(readings.length > 1)) updateForecast(); });
+window.addEventListener('load', () => { render(); updateTariff(); syLoad(syNew); autoDju(); if (loc && !(readings.length > 1)) updateForecast(); });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
 }
 </script>
