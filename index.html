@@ -256,6 +256,11 @@ function doPost(e) {
       <small id="reg"></small>
     </div>
     <div class="card">
+      <h2>Conso annuelle et DJU</h2>
+      <div class="fig"><canvas id="cYear"></canvas><div class="empty" id="eYear">Il faut au moins une année couverte par les relevés.</div></div>
+      <small id="yearNote"></small>
+    </div>
+    <div class="card">
       <h2>Signature énergétique</h2>
       <div class="fig"><canvas id="cSig"></canvas><div class="empty" id="eSig">Il faut au moins trois périodes de chauffe avec températures.</div></div>
       <p class="msg" id="sig"></p>
@@ -648,9 +653,11 @@ function annual(P, R) {
     detail + (e.ok ? ' (modèle × DJU moyens ' + REF[0] + '–' + REF[1] + ')' : ' — provisoire : moyenne journalière, ' + (e.M ? 'min. 3 périodes avec DJU' : 'DJU moyens non chargés')) +
     (TF => '<em class="cost">Coût ≈ ' + nf((e.meas + e.est) * TF.kwh + TF.abo, 0) + ' € TTC/an : énergie ' + nf((e.meas + e.est) * TF.kwh, 0) + ' € + abonnement ' + nf(TF.abo, 0) + ' €</em>')(tariff())];
 }
+let YD = [];   // données annuelles pour le graphique
 function renderYears(R) {
-  if (readings.length < 2) { $('tY').innerHTML = '<tr><td colspan="4"><small>Il faut au moins deux relevés.</small></td></tr>'; $('kilnOut').innerHTML = '<div><b>' + nf(kilnN * kilnE,0) + ' kWh/an</b><span>Four céramique</span></div>'; return; }
+  if (readings.length < 2) { YD = []; $('tY').innerHTML = '<tr><td colspan="4"><small>Il faut au moins deux relevés.</small></td></tr>'; $('kilnOut').innerHTML = '<div><b>' + nf(kilnN * kilnE,0) + ' kWh/an</b><span>Four céramique</span></div>'; return; }
   const M = refDjuByDay(), y0 = +readings[0].d.slice(0,4), y1 = +readings[readings.length-1].d.slice(0,4), rows = [];
+  YD = [];
   for (let Y = y1; Y >= y0; Y--) {
     const e = yearEst(Y, R, M); if (!e.nMeas) continue;
     const T = temps[locKey()] || {}; let dj = 0, compl = false, miss = false;
@@ -659,6 +666,7 @@ function renderYears(R) {
       if (t != null) dj += Math.max(0, base - t);
       else if (M) { dj += M[ds(n).slice(5)] ?? M['02-28']; compl = true; } else miss = true;
     }
+    YD.push({Y, conso: e.meas + e.est, cov: e.nMeas / e.nDays, full: !e.nEst, ok: e.ok, dju: miss ? null : dj, compl});
     rows.push('<tr><td>' + Y + '</td><td>' + nf(e.nMeas / e.nDays * 100, 0) + ' %</td><td>' + (miss ? '–' : (compl ? '≈ ' : '') + nf(dj, 0)) + '</td><td>' + (e.nEst ? (e.ok ? '' : '≈ ') + nf(e.meas + e.est, 0) + ' kWh' : '<b>' + nf(e.meas,0) + ' kWh</b>') + '</td></tr>');
   }
   const eL = yearEst(y1, R, M), tot = eL.meas + eL.est, kw = kilnN * kilnE, TF = tariff();
@@ -705,7 +713,7 @@ const trend = v => v == null || !isFinite(v) ? '' : '<em class="tr ' + (v >= 0 ?
 
 /* ---- affichage ---- */
 const css = v => { const e = $('probe'); e.style.color = 'var(' + v + ')'; return getComputedStyle(e).color; };
-let chT, chS, chG, chU;
+let chT, chS, chG, chU, chY;
 function render() {
   showLoc();
   $('tR').innerHTML = readings.slice().reverse().map((r,k,arr) => {
@@ -736,7 +744,7 @@ function render() {
   if (!window.Chart) { $('eTime').textContent = $('eScat').textContent = 'Graphiques indisponibles (Chart.js non chargé, vérifie la connexion).'; return; }
   const ink = css('--ink'), mut = css('--mut'), line = css('--line'), cC = css('--c'), cP = css('--p');
   Chart.defaults.color = mut; Chart.defaults.borderColor = line; Chart.defaults.font.family = 'Literata, Georgia, serif';
-  chT && chT.destroy(); chS && chS.destroy(); chG && chG.destroy(); chU && chU.destroy(); chT = chS = chG = chU = null;
+  chT && chT.destroy(); chS && chS.destroy(); chG && chG.destroy(); chU && chU.destroy(); chY && chY.destroy(); chT = chS = chG = chU = chY = null;
   $('eTime').style.display = P.length ? 'none' : 'block'; $('cTime').style.display = P.length ? 'block' : 'none';
   const F = forecast(R), Q = F && F.kwh != null ? [...P, {end: F.end, kwh: null, dju: F.dju, f: F.kwh}] : P;
   if (P.length) chT = new Chart($('cTime'), {
@@ -765,6 +773,38 @@ function render() {
         scales:{ x:{min:0, title:{display:true, text:'DJU sur 7 jours'}}, y:{beginAtZero:true, title:{display:true, text:'kWh sur 7 jours'}} } }
     });
   }
+
+  /* conso annuelle vs DJU (nuage x/y) */
+  const YA = YD.filter(y => y.dju != null).sort((a,b) => a.Y - b.Y);
+  $('eYear').style.display = YA.length ? 'none' : 'block'; $('cYear').style.display = YA.length ? 'block' : 'none';
+  if (YA.length) {
+    const ysDesc = YA.map(y => y.Y).sort((a,b) => b - a), colOf = Y => PAL[ysDesc.indexOf(Y) % PAL.length];
+    const fullY = YA.filter(y => y.full || y.cov >= 0.98);
+    let fit = null;
+    if (fullY.length >= 3) {
+      const n = fullY.length, mx = fullY.reduce((t,y) => t + y.dju, 0) / n, my = fullY.reduce((t,y) => t + y.conso, 0) / n;
+      let sxy = 0, sxx = 0, syy = 0; fullY.forEach(y => { sxy += (y.dju-mx)*(y.conso-my); sxx += (y.dju-mx)**2; syy += (y.conso-my)**2; });
+      if (sxx) fit = {a: sxy/sxx, b: my - sxy/sxx*mx, r2: syy ? sxy*sxy/(sxx*syy) : 0, n};
+    }
+    $('yearNote').textContent = (fit ? 'Droite sur les ' + fit.n + ' années complètes : conso = ' + nf(fit.a,2) + ' × DJU ' + (fit.b < 0 ? '− ' : '+ ') + nf(Math.abs(fit.b),0) + ' kWh (R² = ' + nf(fit.r2,2) + '). ' : 'Droite affichée à partir de 3 années complètes. ') +
+      'Points vides : année incomplète, complétée par le modèle (non utilisée pour la droite).';
+    const xs = YA.map(y => y.dju), x0 = Math.min(...xs) * 0.97, x1 = Math.max(...xs) * 1.03;
+    const yearLabels = {id: 'yearLabels', afterDatasetsDraw(ch) {
+      const ctx = ch.ctx; ctx.save(); ctx.font = '12px Literata, Georgia, serif'; ctx.fillStyle = ink; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ch.data.datasets.forEach((d, i) => { if (!d.isYear) return; ch.getDatasetMeta(i).data.forEach(pt => ctx.fillText(d.label, pt.x + 7, pt.y - 4)); });
+      ctx.restore(); }};
+    chY = new Chart($('cYear'), { type:'scatter',
+      data:{ datasets:[
+        ...YA.map(y => ({label: String(y.Y), isYear: true, data:[{x: Math.round(y.dju), y: Math.round(y.conso)}],
+          backgroundColor: (y.full || y.cov >= 0.98) ? colOf(y.Y) : 'rgba(0,0,0,0)', borderColor: colOf(y.Y), borderWidth: 2, pointRadius: 7, pointHoverRadius: 9})),
+        ...(fit ? [{type:'line', label:'Tendance', data:[{x:x0, y:fit.b + fit.a*x0}, {x:x1, y:fit.b + fit.a*x1}], borderColor:ink, borderWidth:1.5, borderDash:[6,4], pointRadius:0, pointStyle:'line'}] : [])
+      ]},
+      options:{ maintainAspectRatio:false, layout:{padding:{top:18, right:30}}, plugins:{ legend:{display:false},
+          tooltip:{callbacks:{label: c => { const y = YA.find(v => String(v.Y) === c.dataset.label); return y ? y.Y + ' : ' + ((y.full || y.cov >= 0.98) ? '' : '≈ ') + nf(y.conso,0) + ' kWh, ' + (y.compl ? '≈ ' : '') + nf(y.dju,0) + ' DJU (' + nf(y.conso / y.dju, 2) + ' kWh/DJU)' : 'Tendance'; }}}},
+        scales:{ x:{title:{display:true, text:'DJU de l\'année'}}, y:{title:{display:true, text:'Conso annuelle (kWh)'}} } },
+      plugins:[yearLabels]
+    });
+  } else $('yearNote').textContent = '';
 
   /* signature énergétique */
   const B = bestBase(P), sigPts = P.filter(p => p.tm != null && djuAt(p, base) != null);
