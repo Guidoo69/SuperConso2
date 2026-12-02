@@ -70,11 +70,17 @@ const TOKEN = 'remplace-moi-par-un-mot-de-passe';
 
 function sheet_(name, header) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sh = ss.getSheetByName(name);
+  const find = () => ss.getSheets().find(s => s.getName().toLowerCase() === name.toLowerCase());
+  let sh = find();
   if (!sh) {
-    sh = ss.insertSheet(name);
-    sh.getRange('A:A').setNumberFormat('@');          // dates gardées en texte AAAA-MM-JJ
-    sh.appendRow(header);
+    try {
+      sh = ss.insertSheet(name);
+      sh.getRange('A:A').setNumberFormat('@');        // dates gardées en texte AAAA-MM-JJ
+      sh.appendRow(header);
+    } catch (e) {
+      sh = find();                                     // créée entre-temps par une autre requête
+      if (!sh) throw e;
+    }
   }
   return sh;
 }
@@ -113,8 +119,14 @@ function writeConfig_(obj) {
 }
 
 function doGet(e) {
-  if ((e.parameter.token || '') !== TOKEN) return out_({error: 'jeton invalide'});
-  return out_({readings: readReadings_(), config: readConfig_()});
+  if (((e && e.parameter && e.parameter.token) || '') !== TOKEN) return out_({error: 'jeton invalide'});
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    return out_({readings: readReadings_(), config: readConfig_()});
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function doPost(e) {
@@ -439,7 +451,7 @@ async function updateDju() {
   if (readings.length < 2) { $('mDju').textContent = 'Il faut au moins deux relevés.'; return; }
   const key = locKey(), have = temps[key] || {};
   const today = dn(new Date().toISOString().slice(0,10));
-  const a = Math.min(dn(readings[0].d) - 7, dn(readings[0].d.slice(0,4) + '-01-01')), b = Math.min(dn(readings[readings.length-1].d), today);
+  const a = Math.min(dn(readings[0].d) - 7, dn(readings[0].d.slice(0,4) + '-01-01')), b = today - 1;
   const missing = []; for (let n = a; n <= b; n++) if (have[ds(n)] == null) missing.push(n);
   if (!missing.length) { $('mDju').textContent = 'DJU à jour.'; return; }
   $('mDju').className = 'msg'; $('mDju').textContent = 'Téléchargement des températures…';
@@ -460,17 +472,23 @@ const todayN = () => dn(new Date().toLocaleDateString('sv-SE', {timeZone:'Europe
 async function updateForecast() {
   if (!loc) return;
   try {
-    const d = await getDaily('https://api.open-meteo.com/v1/forecast?latitude=' + loc.lat + '&longitude=' + loc.lon + '&daily=temperature_2m_max,temperature_2m_min&timezone=Europe%2FParis&forecast_days=8');
+    const d = await getDaily('https://api.open-meteo.com/v1/forecast?latitude=' + loc.lat + '&longitude=' + loc.lon + '&daily=temperature_2m_max,temperature_2m_min&timezone=Europe%2FParis&past_days=14&forecast_days=8');
     fc = {key: locKey(), days: d}; save('cdju.fc', fc); render();
   } catch(err) { $('mDju').className = 'msg err'; $('mDju').textContent = 'Prévisions météo indisponibles : ' + err.message; }
 }
+// prévision sur les 7 jours qui suivent la dernière période mesurée (celle de « Conso 7 jours »)
 function forecast(R) {
-  if (!fc || fc.key !== locKey()) return null;
-  const t0 = todayN(); let dju = 0, tm = 0;
-  for (let n = t0; n < t0 + 7; n++) { const t = fc.days[ds(n)]; if (t == null) return null; dju += Math.max(0, base - t); tm += t / 7; }
-  let kwh = 0;
-  if (R) for (let n = t0; n < t0 + 7; n++) kwh += dayKwh(n, Math.max(0, base - fc.days[ds(n)]), R);
-  return {start: t0, end: t0 + 7, dju, tm, kwh: R ? kwh : null};
+  if (!fc || fc.key !== locKey() || readings.length < 2) return null;
+  const T = temps[locKey()] || {}, t0 = dn(readings[readings.length-1].d), today = todayN();
+  let dju = 0, tm = 0, kwh = 0, nObs = 0;
+  for (let n = t0; n < t0 + 7; n++) {
+    const k = ds(n), obs = n < today && T[k] != null, t = obs ? T[k] : fc.days[k];   // jours passés : températures relevées
+    if (t == null) return null;
+    if (n < today) nObs++;
+    const dj = Math.max(0, base - t); dju += dj; tm += t / 7;
+    if (R) kwh += dayKwh(n, dj, R);
+  }
+  return {start: t0, end: t0 + 7, dju, tm, nObs, kwh: R ? kwh : null};
 }
 let tm; const autoDju = () => { clearTimeout(tm); tm = setTimeout(() => { if (loc && readings.length > 1) updateDju(); }, 400); };
 
@@ -706,8 +724,8 @@ function render() {
   const K = [
     ['c', 'Conso 7 jours', L ? nf(L.kwh,0) : '–', 'kWh', L ? fr(L.start).slice(0,5) + ' → ' + fr(L.end).slice(0,5) + (delta != null ? ' · tendance vs sem. au ' + fr(Pv.end).slice(0,5) : '') : 'en attente de relevés', trend(delta)],
     ['p', 'DJU 7 jours', L && L.dju != null ? nf(L.dju,0) : '–', '', 'base ' + nf(base, base % 1 ? 1 : 0) + ' °C'],
-    (F => ['c', 'Prévision 7 jours', F && F.kwh != null ? nf(F.kwh,0) : '–', 'kWh',
-      F ? fr(F.start).slice(0,5) + ' → ' + fr(F.end).slice(0,5) + (F.kwh != null && L && L.kwh > 0 ? ' · tendance vs sem. au ' + fr(L.end).slice(0,5) : '') + ' · ' + nf(F.dju,0) + ' DJU prévus (T moy ' + nf(F.tm,0) + ' °C)' + (F.kwh == null ? ' · modèle : min. 3 périodes' : '') : 'prévisions météo non chargées',
+    (F => ['c', 'Prévision 7 jours suivants', F && F.kwh != null ? nf(F.kwh,0) : '–', 'kWh',
+      F ? fr(F.start).slice(0,5) + ' → ' + fr(F.end).slice(0,5) + (F.kwh != null && L && L.kwh > 0 ? ' · tendance vs sem. au ' + fr(L.end).slice(0,5) : '') + ' · ' + nf(F.dju,0) + ' DJU (T moy ' + nf(F.tm,0) + ' °C' + (F.nObs ? ', dont ' + F.nObs + ' j déjà passés' : '') + ')' + (F.kwh == null ? ' · modèle : min. 3 périodes' : '') : 'prévisions météo non chargées',
       F && F.kwh != null && L && L.kwh > 0 ? trend((F.kwh - L.kwh) / L.kwh * 100) : ''])(forecast(R)),
     annual(P, R)
   ];
