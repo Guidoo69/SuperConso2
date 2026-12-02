@@ -578,8 +578,8 @@ function periods() {
   }
   return out;
 }
-const EXCL_YEARS = [2024];   // années exclues de la régression
-const excluded = p => EXCL_YEARS.some(Y => p.start < dn((Y+1) + '-01-01') && p.end > dn(Y + '-01-01'));
+const INCL_YEARS = [2025, 2026];   // seules années prises en compte dans la régression (les autres sont affichées, exclues)
+const excluded = p => { for (let n = p.start; n < p.end; n++) if (!INCL_YEARS.includes(+ds(n).slice(0,4))) return true; return false; };
 // Saison de chauffe : du 1er octobre au 15 avril inclus
 const heating = n => { const md = ds(n).slice(5); return md >= '10-01' || md <= '04-15'; };
 const djuAt = (p, Tb) => { const T = temps[locKey()] || {}; let s = 0;
@@ -673,7 +673,7 @@ const yearOf = p => +ds(p.start + 3).slice(0,4);   // année du milieu de la pé
 function yearSets(all) {
   const ys = [...new Set(all.map(yearOf))].sort((a,b) => b - a);
   return ys.map((Y, k) => {
-    const c = PAL[k % PAL.length], ex = EXCL_YEARS.includes(Y);
+    const c = PAL[k % PAL.length], ex = !INCL_YEARS.includes(Y);
     const pts = all.filter(p => yearOf(p) === Y);
     return {label: Y + (ex ? ' (exclue)' : ''), order: 1,
       data: pts.map(p => ({x:+p.dju.toFixed(1), y:+p.kwh.toFixed(1), l:fr(p.end) + (p.season === 'on' ? '' : ' (hors saison)')})),
@@ -753,7 +753,7 @@ function render() {
   const all = P.filter(p => p.dju != null), pts = all.filter(p => !excluded(p)), ex = all.filter(excluded);
   $('eScat').style.display = pts.length >= 3 ? 'none' : 'block'; $('cScat').style.display = pts.length >= 3 ? 'block' : 'none';
   $('reg').textContent = R ? 'Saison de chauffe (1/10 → 15/04) : conso 7 j = talon + ' + nf(R.a,2) + ' × DJU (R² = ' + nf(R.r2,3) + ', ' + R.n + ' périodes) · ' + (R.src === 'extrapolé' ? 'talon ' + nf(R.b,0) + ' kWh/7 j extrapolé par la droite (pas de relevés de juin–juillet : saisis-le)' :
-    'talon saisonnier : ' + nf(R.T0,0) + ' kWh/7 j en été (' + (R.src === 'saisi' ? 'saisi' : 'moyenne de ' + R.ns + ' périodes de juin–juillet') + ') → ' + nf(R.T0*(1+R.k),0) + ' en hiver (+' + nf(R.k*100,0) + ' %, ' + ({'ajusté':'ajusté sur ' + R.nOff + ' périodes avril–septembre hors août', 'saisi':'saisi', 'défaut':'valeur par défaut : eau froide plus froide + éclairage'})[R.kSrc] + ')') + ' · points vides : hors saison ou à cheval sur le 1/10 ou le 15/04' + (ex.length ? ' · ' + ex.length + ' période(s) ' + EXCL_YEARS.join(', ') + ' exclue(s), en croix' : '') : '';
+    'talon saisonnier : ' + nf(R.T0,0) + ' kWh/7 j en été (' + (R.src === 'saisi' ? 'saisi' : 'moyenne de ' + R.ns + ' périodes de juin–juillet') + ') → ' + nf(R.T0*(1+R.k),0) + ' en hiver (+' + nf(R.k*100,0) + ' %, ' + ({'ajusté':'ajusté sur ' + R.nOff + ' périodes avril–septembre hors août', 'saisi':'saisi', 'défaut':'valeur par défaut : eau froide plus froide + éclairage'})[R.kSrc] + ')') + ' · points vides : hors saison ou à cheval sur le 1/10 ou le 15/04' + (ex.length ? ' · ' + ex.length + ' période(s) hors ' + INCL_YEARS.join('–') + ' exclue(s), en croix' : '') : '';
   if (pts.length >= 3) {
     const xmax = Math.max(...all.map(p => p.dju)) * 1.05;
     chS = new Chart($('cScat'), { type:'scatter',
