@@ -583,7 +583,7 @@ function periods() {
   }
   return out;
 }
-const INCL_YEARS = [2025, 2026];   // seules années prises en compte dans la régression (les autres sont affichées, exclues)
+const INCL_YEARS = [2024, 2025, 2026];   // seules années prises en compte dans la régression (les autres sont affichées, exclues)
 const excluded = p => { for (let n = p.start; n < p.end; n++) if (!INCL_YEARS.includes(+ds(n).slice(0,4))) return true; return false; };
 // Saison de chauffe : du 1er octobre au 15 avril inclus
 const heating = n => { const md = ds(n).slice(5); return md >= '10-01' || md <= '04-15'; };
