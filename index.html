@@ -664,8 +664,8 @@ function annual(P, R) {
   return ['c big', 'Estimation ' + e.Y + ' (1/01 → 31/12)', (e.ok ? '' : '≈ ') + nf(e.meas + e.est, 0), 'kWh',
     detail + (e.ok ? ' (modèle × DJU moyens ' + REF[0] + '–' + REF[1] + ')' : ' — provisoire : moyenne journalière, ' + (e.M ? 'min. 3 périodes avec DJU' : 'DJU moyens non chargés')) +
     (TF => '<em class="cost">Coût ≈ ' + nf((e.meas + e.est) * TF.kwh + TF.abo, 0) + ' € TTC/an : énergie ' + nf((e.meas + e.est) * TF.kwh, 0) + ' € + abonnement ' + nf(TF.abo, 0) + ' €</em>')(tariff()) +
-    (billKwh ? (v => '<em class="cost">Estimation fournisseur : ' + nf(billKwh,0) + ' kWh → ' + (Math.abs(v) <= 3 ? 'projection conforme' : v > 0 ? 'projection au-dessus, soit ≈ ' + nf((e.meas + e.est - billKwh) * tariff().kwh, 0) + ' € à régulariser' : 'projection en dessous, soit ≈ ' + nf((billKwh - e.meas - e.est) * tariff().kwh, 0) + ' € de trop-perçu') + '</em>')((e.meas + e.est - billKwh) / billKwh * 100) : ''),
-    billKwh ? billBadge((e.meas + e.est - billKwh) / billKwh * 100) : ''];
+    (billKwh ? '<em class="cost">Estimation fournisseur : ' + nf(billKwh,0) + ' kWh, projection ' + (e.meas + e.est >= billKwh ? '+' : '−') + nf(Math.abs(e.meas + e.est - billKwh),0) + ' kWh</em>' : ''),
+    billKwh ? billBadge((e.meas + e.est - billKwh) * tariff().kwh) : ''];
 }
 let YD = [];   // données annuelles pour le graphique
 function renderYears(R) {
@@ -723,7 +723,7 @@ let surf = load('cdju.surf', null), bestTb = null;
 if (surf != null) $('surf').value = surf;
 $('surf').addEventListener('change', () => { const v = parseFloat($('surf').value); surf = isNaN(v) || v <= 0 ? null : v; save('cdju.surf', surf); render(); });
 $('bBase').addEventListener('click', () => { if (bestTb == null) return; base = bestTb; $('base').value = base; save('cdju.base', base); render(); });
-const billBadge = v => '<em class="tr ' + (v > 0 ? 'up' : 'dn') + '" title="Écart à l\'estimation du fournisseur">' + (v > 0 ? '▲ +' : '▼ −') + nf(Math.abs(v),0) + ' %</em>';
+const billBadge = eur => '<em class="tr ' + (eur > 0 ? 'up' : 'dn') + '" title="Écart à l\'estimation du fournisseur, au prix actuel du kWh">' + (eur > 0 ? '▲ +' : '▼ −') + nf(Math.abs(eur),0) + ' €</em>';
 const trend = v => v == null || !isFinite(v) ? '' : '<em class="tr ' + (v >= 0 ? 'up' : 'dn') + '">' + (v >= 0 ? '▲ +' : '▼ −') + nf(Math.abs(v),0) + ' %</em>';
 
 /* ---- affichage ---- */
