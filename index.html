@@ -517,9 +517,16 @@ async function syPost(body) {
 function applyRemote(j) {
   const rem = (j.readings || []).map(r => ({d: r.d, i: +r.i}));
   if (JSON.stringify(rem) !== JSON.stringify(readings)) { readings = rem; save('cdju.readings', readings); render(); autoDju(); }
-  if (j.config && JSON.stringify(j.config) !== JSON.stringify(localCfg())) {   // réglages venant d'un autre appareil
-    for (const k of CFG_KEYS) try { j.config[k] == null ? localStorage.removeItem('cdju.' + k) : localStorage.setItem('cdju.' + k, JSON.stringify(j.config[k])); } catch(e) {}
-    location.reload();
+  if (j.config) {                                   // réglages venant d'un autre appareil
+    // on ne compare que les clés présentes dans la feuille : une clé absente (ancienne version de l'appli) ne change rien ici
+    const loc = localCfg(), diff = CFG_KEYS.filter(k => k in j.config && JSON.stringify(j.config[k] ?? null) !== JSON.stringify(loc[k] ?? null));
+    if (diff.length) {
+      for (const k of diff) try { j.config[k] == null ? localStorage.removeItem('cdju.' + k) : localStorage.setItem('cdju.' + k, JSON.stringify(j.config[k])); } catch(e) {}
+      let last = 0; try { last = +sessionStorage.getItem('cdju.reloadAt') || 0; } catch(e) {}
+      if (Date.now() - last > 15000) { try { sessionStorage.setItem('cdju.reloadAt', Date.now()); } catch(e) {} location.reload(); }   // garde-fou : jamais deux rechargements en 15 s
+      else syMsg('Réglages mis à jour depuis Google Sheets ; recharge la page pour les voir.', true);
+    }
+    if (CFG_KEYS.some(k => !(k in j.config))) syncOp({op: 'config', config: Object.assign({}, j.config, Object.fromEntries(CFG_KEYS.filter(k => !(k in j.config)).map(k => [k, loc[k] ?? null])))});   // complète la feuille avec les nouvelles clés
   }
 }
 async function syLoad(first) {
