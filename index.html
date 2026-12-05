@@ -657,7 +657,7 @@ function regress(P, Tb) {
   const a = sxy / sxx, b = my - a*mx, t0 = Math.max(0, b / 7);
   let res = 0; pts.forEach(p => res += (p.kwh - b - a * p.dju)**2);
   const sigma = Math.sqrt(res / Math.max(1, n - 2));
-  return {a, b, r2: syy ? sxy*sxy/(sxx*syy) : 0, n, sigma, seA: sigma / Math.sqrt(sxx), ns: 0, src: 'extrapolé', t: () => t0};
+  return {a, b, r2: syy ? sxy*sxy/(sxx*syy) : 0, n, sigma, seA: sigma / Math.sqrt(sxx), mx, ns: 0, src: 'extrapolé', t: () => t0};
 }
 // conso estimée d'un jour : talon saisonnier + chauffage en saison de chauffe
 const dayKwh = (n, dj, R) => heating(n) ? Math.max(R.src === 'extrapolé' ? 0 : R.t(n), R.a * dj + (R.src === 'extrapolé' ? R.b / 7 : R.t(n))) : R.t(n);
@@ -815,9 +815,24 @@ function render() {
     chS = new Chart($('cScat'), { type:'scatter',
       data:{ datasets:[
         ...yearSets(all),
-        ...(R ? [{type:'line', label:'Régression (talon moyen de la saison)', data:[{x:0,y:R.b},{x:xmax,y:R.b+R.a*xmax}], borderColor:ink, borderWidth:1.5, pointStyle:'line', borderDash:[6,4], pointRadius:0}] : [])
+        ...(R ? [{type:'line', label:'Régression (talon moyen de la saison)', data:[{x:0,y:R.b},{x:xmax,y:R.b+R.a*xmax}], borderColor:ink, borderWidth:1.5, pointStyle:'line', borderDash:[6,4], pointRadius:0}] : []),
+        ...(R && R.seA != null ? (() => {
+          // bande de confiance à 95 % de la droite (incertitude sur la pente ; en mode libre, aussi sur l'ordonnée)
+          // et intervalle de prédiction à 95 % pour une semaine isolée (ajoute la dispersion des semaines)
+          const xs = Array.from({length: 41}, (_, i) => xmax * i / 40);
+          const seFit = x => R.src === 'extrapolé' ? R.sigma * Math.sqrt(1 / R.n + (x - R.mx)**2 / (R.seA ? (R.sigma / R.seA)**2 : 1)) : R.seA * x;
+          const band = (sgn, pred) => xs.map(x => ({x, y: R.b + R.a * x + sgn * 1.96 * (pred ? Math.sqrt(R.sigma**2 + seFit(x)**2) : seFit(x))}));
+          const fillC = cP.replace('rgb(', 'rgba(').replace(')', ', .18)');
+          return [
+            {type:'line', label:'Confiance 95 % (droite)', data: band(1, false), borderWidth:0, pointRadius:0, backgroundColor: fillC, fill: '+1', pointStyle:'rect'},
+            {type:'line', label:'_bande_bas', data: band(-1, false), borderWidth:0, pointRadius:0, fill: false},
+            {type:'line', label:'Prédiction 95 % (une semaine)', data: band(1, true), borderColor: cP, borderWidth:1, borderDash:[2,3], pointRadius:0, fill:false, pointStyle:'line'},
+            {type:'line', label:'_pred_bas', data: band(-1, true), borderColor: cP, borderWidth:1, borderDash:[2,3], pointRadius:0, fill:false}
+          ];
+        })() : [])
       ]},
-      options:{ maintainAspectRatio:false, plugins:{legend:{labels:{color:ink, usePointStyle:true, sort:(a,b) => a.datasetIndex - b.datasetIndex}}, tooltip:{callbacks:{label:c => (c.raw.l ? 'au ' + c.raw.l + ' : ' : '') + nf(c.raw.x,1) + ' DJU, ' + nf(c.raw.y,1) + ' kWh'}}},
+      options:{ maintainAspectRatio:false, plugins:{legend:{labels:{color:ink, usePointStyle:true, sort:(a,b) => a.datasetIndex - b.datasetIndex, filter: it => !it.text.startsWith('_')}},
+          tooltip:{filter: it => it.raw && it.raw.l != null, callbacks:{label:c => (c.raw.l ? 'au ' + c.raw.l + ' : ' : '') + nf(c.raw.x,1) + ' DJU, ' + nf(c.raw.y,1) + ' kWh'}}},
         scales:{ x:{min:0, title:{display:true, text:'DJU sur 7 jours'}}, y:{beginAtZero:true, title:{display:true, text:'kWh sur 7 jours'}} } }
     });
   }
@@ -832,10 +847,11 @@ function render() {
     if (fullY.length >= 3) {
       const n = fullY.length, mx = fullY.reduce((t,y) => t + y.dju, 0) / n, my = fullY.reduce((t,y) => t + y.conso, 0) / n;
       let sxy = 0, sxx = 0, syy = 0; fullY.forEach(y => { sxy += (y.dju-mx)*(y.conso-my); sxx += (y.dju-mx)**2; syy += (y.conso-my)**2; });
-      if (sxx) fit = {a: sxy/sxx, b: my - sxy/sxx*mx, r2: syy ? sxy*sxy/(sxx*syy) : 0, n};
+      if (sxx) { const a = sxy/sxx, b = my - a*mx; let res = 0; fullY.forEach(y => res += (y.conso - b - a*y.dju)**2);
+        fit = {a, b, r2: syy ? sxy*sxy/(sxx*syy) : 0, n, mx, sxx, sigma: n > 2 ? Math.sqrt(res / (n - 2)) : null}; }
     }
     $('yearNote').textContent = (fit ? 'Droite sur les ' + fit.n + ' années complètes : conso = ' + nf(fit.a,2) + ' × DJU ' + (fit.b < 0 ? '− ' : '+ ') + nf(Math.abs(fit.b),0) + ' kWh (R² = ' + nf(fit.r2,2) + '). ' : 'Droite affichée à partir de 3 années complètes. ') +
-      'Points vides : année incomplète, complétée par le modèle (non utilisée pour la droite).';
+      'Points vides : année incomplète, complétée par le modèle (non utilisée pour la droite). Bandes à 95 % calculées avec la loi de Student, larges tant qu\'il y a peu d\'années.';
     const xs = YA.map(y => y.dju), x0 = Math.min(...xs) * 0.97, x1 = Math.max(...xs) * 1.03;
     const yearLabels = {id: 'yearLabels', afterDatasetsDraw(ch) {
       const ctx = ch.ctx; ctx.save(); ctx.font = '12px Literata, Georgia, serif'; ctx.fillStyle = ink; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
@@ -845,10 +861,24 @@ function render() {
       data:{ datasets:[
         ...YA.map(y => ({label: String(y.Y), isYear: true, data:[{x: Math.round(y.dju), y: Math.round(y.conso)}],
           backgroundColor: (y.full || y.cov >= 0.98) ? colOf(y.Y) : 'rgba(0,0,0,0)', borderColor: colOf(y.Y), borderWidth: 2, pointRadius: 7, pointHoverRadius: 9})),
-        ...(fit ? [{type:'line', label:'Tendance', data:[{x:x0, y:fit.b + fit.a*x0}, {x:x1, y:fit.b + fit.a*x1}], borderColor:ink, borderWidth:1.5, borderDash:[6,4], pointRadius:0, pointStyle:'line'}] : [])
+        ...(fit ? [{type:'line', label:'Tendance', data:[{x:x0, y:fit.b + fit.a*x0}, {x:x1, y:fit.b + fit.a*x1}], borderColor:ink, borderWidth:1.5, borderDash:[6,4], pointRadius:0, pointStyle:'line'}] : []),
+        ...(fit && fit.sigma != null ? (() => {
+          // peu d'années : quantile de Student à n−2 degrés de liberté au lieu de 1,96
+          const T95 = [12.71, 4.30, 3.18, 2.78, 2.57, 2.45, 2.36, 2.31, 2.26, 2.23, 2.20, 2.18, 2.16, 2.14, 2.13], tq = T95[fit.n - 3] ?? 2.0;
+          const xs = Array.from({length: 31}, (_, i) => x0 + (x1 - x0) * i / 30);
+          const se = (x, pred) => fit.sigma * Math.sqrt((pred ? 1 : 0) + 1 / fit.n + (x - fit.mx)**2 / fit.sxx);
+          const band = (sgn, pred) => xs.map(x => ({x, y: fit.b + fit.a * x + sgn * tq * se(x, pred)}));
+          const fillC = cP.replace('rgb(', 'rgba(').replace(')', ', .18)');
+          return [
+            {type:'line', label:'Confiance 95 % (tendance)', data: band(1, false), borderWidth:0, pointRadius:0, backgroundColor: fillC, fill:'+1', pointStyle:'rect'},
+            {type:'line', label:'_b', data: band(-1, false), borderWidth:0, pointRadius:0, fill:false},
+            {type:'line', label:'Prédiction 95 % (une année)', data: band(1, true), borderColor: cP, borderWidth:1, borderDash:[2,3], pointRadius:0, fill:false, pointStyle:'line'},
+            {type:'line', label:'_p', data: band(-1, true), borderColor: cP, borderWidth:1, borderDash:[2,3], pointRadius:0, fill:false}
+          ];
+        })() : [])
       ]},
-      options:{ maintainAspectRatio:false, layout:{padding:{top:18, right:30}}, plugins:{ legend:{display:false},
-          tooltip:{callbacks:{label: c => { const y = YA.find(v => String(v.Y) === c.dataset.label); return y ? y.Y + ' : ' + ((y.full || y.cov >= 0.98) ? '' : '≈ ') + nf(y.conso,0) + ' kWh, ' + (y.compl ? '≈ ' : '') + nf(y.dju,0) + ' DJU (' + nf(y.conso / y.dju, 2) + ' kWh/DJU)' : 'Tendance'; }}}},
+      options:{ maintainAspectRatio:false, layout:{padding:{top:18, right:30}}, plugins:{ legend:{labels:{color:ink, usePointStyle:true, filter: it => !it.text.startsWith('_') && !/^\d{4}$/.test(it.text)}},
+          tooltip:{filter: it => YA.some(v => String(v.Y) === it.dataset.label), callbacks:{label: c => { const y = YA.find(v => String(v.Y) === c.dataset.label); return y ? y.Y + ' : ' + ((y.full || y.cov >= 0.98) ? '' : '≈ ') + nf(y.conso,0) + ' kWh, ' + (y.compl ? '≈ ' : '') + nf(y.dju,0) + ' DJU (' + nf(y.conso / y.dju, 2) + ' kWh/DJU)' : 'Tendance'; }}}},
         scales:{ x:{title:{display:true, text:'DJU de l\'année'}}, y:{title:{display:true, text:'Conso annuelle (kWh)'}} } },
       plugins:[yearLabels]
     });
