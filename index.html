@@ -551,14 +551,15 @@ const todayN = () => dn(new Date().toLocaleDateString('sv-SE', {timeZone:'Europe
 async function updateForecast() {
   if (!loc) return;
   try {
-    const d = await getDaily('https://api.open-meteo.com/v1/forecast?latitude=' + loc.lat + '&longitude=' + loc.lon + '&daily=temperature_2m_max,temperature_2m_min&timezone=Europe%2FParis&past_days=14&forecast_days=8');
+    const d = await getDaily('https://api.open-meteo.com/v1/forecast?latitude=' + loc.lat + '&longitude=' + loc.lon + '&daily=temperature_2m_max,temperature_2m_min&timezone=Europe%2FParis&past_days=14&forecast_days=16');
     fc = {key: locKey(), days: d}; save('cdju.fc', fc); render();
   } catch(err) { $('mDju').className = 'msg err'; $('mDju').textContent = 'Prévisions météo indisponibles : ' + err.message; }
 }
 // prévision sur les 7 jours qui suivent la dernière période mesurée (celle de « Conso 7 jours »)
-function forecast(R) {
+// w = 0 : semaine S+1 (7 jours après le dernier relevé) ; w = 1 : semaine S+2
+function forecast(R, w = 0) {
   if (!fc || fc.key !== locKey() || readings.length < 2) return null;
-  const T = temps[locKey()] || {}, t0 = dn(readings[readings.length-1].d), today = todayN();
+  const T = temps[locKey()] || {}, t0 = dn(readings[readings.length-1].d) + 7 * w, today = todayN();
   let dju = 0, tm = 0, kwh = 0, nObs = 0, djH = 0;
   for (let n = t0; n < t0 + 7; n++) {
     const k = ds(n), obs = n < today && T[k] != null, t = obs ? T[k] : fc.days[k];   // jours passés : températures relevées
@@ -730,10 +731,19 @@ function yearEst(Y, R, M) {
   const m0 = Math.max(first, Y0), m1 = Math.min(last, Y1);
   const meas = m1 > m0 ? indexAt(m1) - indexAt(m0) : 0, nMeas = Math.max(0, m1 - m0);
   const ok = !!(R && M && R.a > 0), avg = (indexAt(last) - indexAt(first)) / (last - first);
-  let est = 0, djH = 0; const mdH = [];
+  // jours manquants : les 14 jours suivant le dernier relevé (semaines S+1 et S+2) avec les températures relevées ou prévues,
+  // le reste avec les DJU moyens 2016–2025
+  const T = temps[locKey()] || {}, today = todayN(), fcOk = fc && fc.key === locKey();
+  const known = n => { if (n < last || n >= last + 14) return null; const k = ds(n); return n < today && T[k] != null ? T[k] : (fcOk ? fc.days[k] : null) ?? null; };
+  let est = 0, djH = 0, nFc = 0; const mdH = [];
   for (let n = Y0; n < Y1; n++) {
     if (n >= m0 && n < m1) continue;
-    if (ok) { const dj = M[ds(n).slice(5)] ?? M['02-28']; est += dayKwh(n, dj, R) + kilnRate(); if (heating(n)) { djH += dj; mdH.push(ds(n).slice(5)); } }
+    if (ok) {
+      const t = known(n), dj = t != null ? djuDay(t, base) : (M[ds(n).slice(5)] ?? M['02-28']);
+      if (t != null) nFc++;
+      est += dayKwh(n, dj, R) + kilnRate();
+      if (heating(n)) { djH += dj; if (t == null) mdH.push(ds(n).slice(5)); }   // incertitude météo : seulement les jours aux DJU moyens
+    }
     else est += avg;
   }
   const nEst = (Y1 - Y0) - nMeas;
@@ -751,14 +761,14 @@ function yearEst(Y, R, M) {
     }
     ci = 1.96 * Math.sqrt((R.a * sdDju)**2 + (djH * R.seA)**2 + R.sigma**2 * nEst / 7);
   }
-  return {Y, meas, nMeas, est, nEst, nDays: Y1 - Y0, m0, m1, ok, M, ci, kilnMeas, kilnEst};
+  return {Y, meas, nMeas, est, nEst, nFc, nDays: Y1 - Y0, m0, m1, ok, M, ci, kilnMeas, kilnEst};
 }
 function annual(P, R) {
   if (readings.length < 2) return ['c big', 'Estimation annuelle', '–', '', 'en attente de relevés'];
   const e = yearEst(+readings[readings.length-1].d.slice(0,4), R, refDjuByDay());
   const detail = e.nMeas ? nf(e.meas,0) + ' kWh mesurés (' + fr(e.m0).slice(0,5) + ' → ' + fr(e.m1).slice(0,5) + ') + ' + nf(e.est,0) + ' kWh estimés sur ' + e.nEst + ' j' + (e.kilnEst > 0.5 ? ' (dont ' + nf(e.kilnEst,0) + ' kWh de four au rythme de ' + nf(kilnN,0) + ' cuissons/an)' : '') : 'aucun relevé dans l\'année, ' + e.nEst + ' j estimés';
   return ['c big', 'Estimation ' + e.Y + ' (1/01 → 31/12)', (e.ok ? '' : '≈ ') + nf(e.meas + e.est, 0), e.ci != null ? '± ' + nf(e.ci,0) + ' kWh' : 'kWh',
-    detail + (e.ok ? ' (modèle × DJU moyens ' + REF[0] + '–' + REF[1] + ')' : ' — provisoire : moyenne journalière, ' + (e.M ? 'min. 3 périodes avec DJU' : 'DJU moyens non chargés')) +
+    detail + (e.ok ? ' (modèle × ' + (e.nFc ? 'météo relevée ou prévue sur ' + e.nFc + ' j, puis ' : '') + 'DJU moyens ' + REF[0] + '–' + REF[1] + ')' : ' — provisoire : moyenne journalière, ' + (e.M ? 'min. 3 périodes avec DJU' : 'DJU moyens non chargés')) +
     (e.ci != null ? ' · intervalle à 95 % : météo des jours restants, pente et dispersion du modèle' : '') +
     (TF => '<em class="cost">Coût ≈ ' + nf((e.meas + e.est) * TF.kwh + TF.abo, 0) + (e.ci != null ? ' ± ' + nf(e.ci * TF.kwh, 0) : '') + ' € TTC/an : énergie ' + nf((e.meas + e.est) * TF.kwh, 0) + ' € + abonnement ' + nf(TF.abo, 0) + ' €</em>')(tariff()) +
     (billKwh ? '<em class="cost">Estimation fournisseur : ' + nf(billKwh,0) + ' kWh, projection ' + (e.meas + e.est >= billKwh ? '+' : '−') + nf(Math.abs(e.meas + e.est - billKwh),0) + ' kWh' + (e.ci != null && Math.abs(e.meas + e.est - billKwh) < e.ci ? ' (dans la marge d\'incertitude)' : '') + '</em>' : ''),
@@ -851,12 +861,17 @@ function render() {
   const K = [
     ['c', 'Conso 7 jours', L ? nf(L.tot,0) : '–', 'kWh', L ? fr(L.start).slice(0,5) + ' → ' + fr(L.end).slice(0,5) + (L.kiln > 0.5 ? ' · dont ' + nf(L.kiln,0) + ' kWh de four' : '') + (delta != null ? ' · tendance vs sem. au ' + fr(Pv.end).slice(0,5) : '') : 'en attente de relevés', trend(delta)],
     ['p', 'DJU 7 jours', L && L.dju != null ? nf(L.dju,0) : '–', '', 'base ' + nf(base, base % 1 ? 1 : 0) + ' °C'],
-    (F => ['c', 'Prévision 7 jours suivants', F && F.kwh != null ? nf(F.kwh,0) : '–', F && F.ci != null ? '± ' + nf(F.ci,0) + ' kWh' : 'kWh',
-      F ? fr(F.start).slice(0,5) + ' → ' + fr(F.end).slice(0,5) + (F.kwh != null && L && L.kwh > 0 ? ' · hors four, tendance vs sem. au ' + fr(L.end).slice(0,5) : '') + ' · ' + nf(F.dju,0) + ' DJU (T moy ' + nf(F.tm,0) + ' °C' + (F.nObs ? ', dont ' + F.nObs + ' j déjà passés' : '') + ')'  + (F.kwh == null ? ' · modèle : min. 3 périodes' : '') : 'prévisions météo non chargées',
-      F && F.kwh != null && L && L.kwh > 0 ? trend((F.kwh - L.kwh) / L.kwh * 100) : ''])(forecast(R)),
+    {html: '<i>Prévisions (hors four)</i>' + [0, 1].map(w => (F => {
+      const head = '<b style="display:flex;align-items:baseline;gap:6px;flex-wrap:wrap"><span style="font-size:15px;font-weight:600;color:var(--mut);min-width:34px">S+' + (w + 1) + '</span>' +
+        (F && F.kwh != null ? nf(F.kwh,0) : '–') + '<small>' + (F && F.ci != null ? '± ' + nf(F.ci,0) + ' kWh' : 'kWh') + '</small>' +
+        (F && F.kwh != null && L && L.kwh > 0 ? trend((F.kwh - L.kwh) / L.kwh * 100) : '') + '</b>';
+      const det = F ? fr(F.start).slice(0,5) + ' → ' + fr(F.end).slice(0,5) + ' · ' + nf(F.dju,0) + ' DJU (T moy ' + nf(F.tm,0) + ' °C' + (F.nObs ? ', ' + F.nObs + ' j passés' : '') + ')' + (F.kwh == null ? ' · modèle : min. 3 périodes' : '')
+        : (fc ? 'au-delà de l\'horizon des prévisions météo' : 'prévisions météo non chargées');
+      return '<div style="' + (w ? 'margin-top:8px;padding-top:8px;border-top:1px solid var(--line)' : '') + '">' + head + '<span>' + det + '</span></div>';
+    })(forecast(R, w))).join('') + (L && L.kwh > 0 ? '<span>tendance vs sem. au ' + fr(L.end).slice(0,5) + ' (hors four)</span>' : '')},
     annual(P, R)
   ];
-  $('kpis').innerHTML = K.map(k => '<div class="kpi ' + k[0] + '"><i>' + k[1] + '</i><b>' + k[2] + (k[3] ? '<small>' + k[3] + '</small>' : '') + (k[5] || '') + '</b><span>' + k[4] + '</span></div>').join('');
+  $('kpis').innerHTML = K.map(k => k.html ? '<div class="kpi c big">' + k.html + '</div>' : '<div class="kpi ' + k[0] + '"><i>' + k[1] + '</i><b>' + k[2] + (k[3] ? '<small>' + k[3] + '</small>' : '') + (k[5] || '') + '</b><span>' + k[4] + '</span></div>').join('');
 
   $('tP').innerHTML = P.slice().reverse().map(p => '<tr><td>' + fr(p.start).slice(0,5) + ' → ' + fr(p.end) + '</td><td>' + nf(p.tot,1) + '</td><td>' + (p.kiln > 0.05 ? nf(p.kiln,0) : '') + '</td><td>' + nf(p.tot/7,1) + '</td><td>' + nf(p.dju,1) + '</td><td>' + (p.tm == null ? '–' : nf(p.tm,1) + ' °C') + '</td></tr>').join('') || '<tr><td colspan="6"><small>Pas encore de période complète.</small></td></tr>';
 
@@ -865,7 +880,8 @@ function render() {
   Chart.defaults.color = mut; Chart.defaults.borderColor = line; Chart.defaults.font.family = 'Literata, Georgia, serif';
   chT && chT.destroy(); chS && chS.destroy(); chG && chG.destroy(); chU && chU.destroy(); chY && chY.destroy(); chT = chS = chG = chU = chY = null;
   $('eTime').style.display = P.length ? 'none' : 'block'; $('cTime').style.display = P.length ? 'block' : 'none';
-  const F = forecast(R), Q = F && F.kwh != null ? [...P, {end: F.end, kwh: null, dju: F.dju, f: F.kwh}] : P;
+  const FF = [forecast(R, 0), forecast(R, 1)].filter(F => F && F.kwh != null);
+  const Q = FF.length ? [...P, ...FF.map(F => ({end: F.end, kwh: null, dju: F.dju, f: F.kwh}))] : P;
   if (P.length) chT = new Chart($('cTime'), {
     data: { labels: Q.map(p => fr(p.end) + (p.f != null ? ' (prév.)' : '')), datasets: [
       {type:'bar', label:'Conso hors four (kWh)', data:Q.map(p => p.kwh == null ? null : +p.kwh.toFixed(1)), backgroundColor:cC, yAxisID:'y', order:2, borderRadius:3, stack:'k'},
