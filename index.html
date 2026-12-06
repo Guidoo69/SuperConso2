@@ -85,7 +85,11 @@ function sheet_(name, header) {
   }
   return sh;
 }
-const releves_ = () => sheet_('releves', ['date', 'index']);
+const releves_ = () => {
+  const sh = sheet_('releves', ['date', 'index', 'cuissons']);
+  if (sh.getRange(1, 3).getValue() === '') sh.getRange(1, 3).setValue('cuissons');   // feuille créée par une version précédente
+  return sh;
+};
 const config_  = () => sheet_('config', ['cle', 'valeur']);
 
 function out_(o) {
@@ -95,18 +99,22 @@ function out_(o) {
 function readReadings_() {
   return releves_().getDataRange().getValues().slice(1)
     .filter(r => r[0] !== '' && r[1] !== '')
-    .map(r => ({
-      d: r[0] instanceof Date ? Utilities.formatDate(r[0], 'Europe/Paris', 'yyyy-MM-dd') : String(r[0]).slice(0, 10),
-      i: Number(String(r[1]).replace(',', '.'))
-    }))
+    .map(r => {
+      const o = {
+        d: r[0] instanceof Date ? Utilities.formatDate(r[0], 'Europe/Paris', 'yyyy-MM-dd') : String(r[0]).slice(0, 10),
+        i: Number(String(r[1]).replace(',', '.'))
+      };
+      const f = parseInt(r[2], 10); if (f > 0) o.f = f;    // nombre de cuissons depuis le relevé précédent
+      return o;
+    })
     .filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r.d) && !isNaN(r.i))
     .sort((a, b) => a.d < b.d ? -1 : 1);
 }
 function writeReadings_(list) {
   const sh = releves_();
-  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).clearContent();
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 3).clearContent();
   list = list.slice().sort((a, b) => a.d < b.d ? -1 : 1);
-  if (list.length) sh.getRange(2, 1, list.length, 2).setValues(list.map(r => [r.d, r.i]));
+  if (list.length) sh.getRange(2, 1, list.length, 3).setValues(list.map(r => [r.d, r.i, r.f > 0 ? r.f : '']));
 }
 function readConfig_() {
   const v = config_().getDataRange().getValues().slice(1).find(r => r[0] === 'reglages');
@@ -139,7 +147,8 @@ function doPost(e) {
   try {
     let list = readReadings_();
     if (b.op === 'set') {                       // ajout ou correction d'un relevé
-      list = list.filter(r => r.d !== b.d).concat([{d: b.d, i: Number(b.i)}]);
+      const rec = {d: b.d, i: Number(b.i)}; if (Number(b.f) > 0) rec.f = Number(b.f);
+      list = list.filter(r => r.d !== b.d).concat([rec]);
       writeReadings_(list);
     } else if (b.op === 'del') {                // suppression d'un relevé
       writeReadings_(list.filter(r => r.d !== b.d));
@@ -171,6 +180,7 @@ function doPost(e) {
         <div class="row">
           <div><label for="d">Date</label><input type="date" id="d" required></div>
           <div><label for="ix">Index (kWh)</label><input type="number" id="ix" step="any" min="0" required inputmode="decimal"></div>
+          <div><label for="fk">Cuissons depuis le relevé précédent</label><input type="number" id="fk" step="1" min="0" placeholder="0" inputmode="numeric"></div>
         </div>
         <div style="margin-top:10px"><button type="submit">Ajouter</button></div>
         <div class="msg" id="mAdd"></div>
@@ -195,7 +205,7 @@ function doPost(e) {
     </div>
     <div class="card">
       <h2>Relevés</h2>
-      <div class="scroll"><table><thead><tr><th>Date</th><th>Index</th><th>Δ kWh</th><th></th></tr></thead><tbody id="tR"></tbody></table></div>
+      <div class="scroll"><table><thead><tr><th>Date</th><th>Index</th><th>Δ kWh</th><th>Four</th><th></th></tr></thead><tbody id="tR"></tbody></table></div>
       <div class="row" style="margin-top:12px">
         <button class="ghost" id="bExp">Exporter CSV</button>
         <button class="ghost" id="bImp">Importer CSV</button>
@@ -217,10 +227,20 @@ function doPost(e) {
       <small id="tarifNote"></small>
       <h2 style="font-size:17px;margin:16px 0 0">Four céramique</h2>
       <div class="row">
-        <div><label for="kilnN">Cuissons / an</label><input type="number" id="kilnN" step="1" min="0" value="26" inputmode="decimal"></div>
+        <div><label for="kilnN">Cuissons / an (calculé)</label><input type="text" id="kilnN" readonly tabindex="-1" style="background:transparent"></div>
         <div><label for="kilnE">kWh / cuisson</label><input type="number" id="kilnE" step="1" min="0" value="36" inputmode="decimal"></div>
       </div>
       <div class="hcoef" id="kilnOut" style="margin-bottom:12px"></div>
+      <h2 style="font-size:17px;margin:16px 0 0">Eau chaude (estimation)</h2>
+      <div class="row">
+        <div><label for="ecsVol">Eau totale (m³/an)</label><input type="number" id="ecsVol" step="1" min="0" inputmode="decimal"></div>
+        <div><label for="ecsPart">Part eau chaude à 40 °C (%)</label><input type="number" id="ecsPart" step="1" min="0" max="100" inputmode="decimal"></div>
+      </div>
+      <div class="row">
+        <div><label for="ecsT">Consigne ballon (°C)</label><input type="number" id="ecsT" step="1" inputmode="decimal"></div>
+        <div><label for="ecsQpr">Pertes ballon à la consigne (kWh/24 h, calculé)</label><input type="text" id="ecsQpr" readonly tabindex="-1" style="background:transparent"></div>
+      </div>
+      <div class="hcoef" id="ecsOut" style="margin-bottom:12px"></div>
       <small>Couvert : part de l'année couverte par les relevés. DJU : valeurs réelles, complétées par les DJU moyens pour les jours à venir (≈). Conso : mesurée + jours manquants estimés par le modèle × DJU moyens (≈ : provisoire).</small>
     </div>
     <div class="card">
@@ -280,7 +300,7 @@ function doPost(e) {
     </div>
     <div class="card">
       <h2>Périodes de 7 jours</h2>
-      <div class="scroll"><table><thead><tr><th>Période</th><th>kWh</th><th>kWh/j</th><th>DJU</th><th>T moy</th></tr></thead><tbody id="tP"></tbody></table></div>
+      <div class="scroll"><table><thead><tr><th>Période</th><th>kWh</th><th>dont four</th><th>kWh/j</th><th>DJU</th><th>T moy</th></tr></thead><tbody id="tP"></tbody></table></div>
       <small>Périodes calées sur le dernier relevé, en remontant de 7 en 7 jours ; index interpolé linéairement entre relevés.</small>
     </div>
   </main>
@@ -296,7 +316,7 @@ const ds = n => new Date(n*DAY).toISOString().slice(0,10);
 const fr = n => { const s = ds(n); return s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(2,4); };
 const nf = (x, d=0) => x == null || isNaN(x) ? '–' : x.toLocaleString('fr-FR', {minimumFractionDigits:d, maximumFractionDigits:d});
 const load = (k, def) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch(e) { return def; } };
-const CFG_KEYS = ['loc', 'base', 'talon', 'winter', 'kva', 'priceIn', 'aboIn', 'kilnN', 'kilnE', 'surf', 'billKwh'];
+const CFG_KEYS = ['loc', 'base', 'talon', 'winter', 'kva', 'priceIn', 'aboIn', 'kilnE', 'surf', 'billKwh', 'ecs'];
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {}
   if (typeof cfgChanged === 'function' && CFG_KEYS.includes(k.slice(5))) cfgChanged(); };
 
@@ -319,11 +339,43 @@ function djuDay(r, Tb) {
 let base = load('cdju.base', 18);
 $('base').value = base;
 let talonIn = load('cdju.talon', null), winterIn = load('cdju.winter', null);
-let kilnN = load('cdju.kilnN', 26), kilnE = load('cdju.kilnE', 36);
-$('kilnN').value = kilnN; $('kilnE').value = kilnE;
-for (const id of ['kilnN', 'kilnE']) $(id).addEventListener('change', () => {
-  const v = parseFloat($(id).value); const val = isNaN(v) || v < 0 ? 0 : v;
-  if (id === 'kilnN') kilnN = val; else kilnE = val; save('cdju.' + id, val); render(); });
+let kilnN = 0, kilnSpan = 0, kilnE = load('cdju.kilnE', 36);
+$('kilnE').value = kilnE;
+$('kilnE').addEventListener('change', () => { const v = parseFloat($('kilnE').value); kilnE = isNaN(v) || v < 0 ? 0 : v; save('cdju.kilnE', kilnE); render(); });
+// eau chaude sanitaire : paramètres (ballon Sauter Prodigio VS 200 L ; pertes d'un 200 L Sauter classe C ≈ 1,74 kWh/24 h à 65 °C)
+const ECS_DEF = {vol: 70, part: 35, T: 65, Tf: 13, qpr: 1.74, Ta: 18};
+let ecs = Object.assign({}, ECS_DEF, load('cdju.ecs', {}) || {});
+const ECS_IDS = {vol: 'ecsVol', part: 'ecsPart', T: 'ecsT'};
+ecs.qpr = ECS_DEF.qpr; ecs.Ta = ECS_DEF.Ta; ecs.Tf = ECS_DEF.Tf;   // fixes : local du ballon 18 °C, eau froide 13 °C en moyenne annuelle   // pertes de référence du ballon (essai à 65 °C dans 20 °C), fixes ; le champ affiché est recalculé pour la consigne
+const qprAt = () => ecs.qpr * Math.max(0, ecs.T - ecs.Ta) / (65 - 20);
+for (const [k, id] of Object.entries(ECS_IDS)) {
+  $(id).value = ecs[k];
+  $(id).addEventListener('change', () => { const v = parseFloat($(id).value); ecs[k] = isNaN(v) ? ECS_DEF[k] : v; $(id).value = ecs[k]; save('cdju.ecs', ecs); render(); });
+}
+function ecsEstimate() {
+  const v40 = ecs.vol * 1000 * ecs.part / 100;                              // litres/an à 40 °C
+  const use = v40 * 1.163 * Math.max(0, 40 - ecs.Tf) / 1000;                // kWh/an pour chauffer l'eau puisée
+  const loss = ecs.qpr * Math.max(0, ecs.T - ecs.Ta) / (65 - 20) * 365;     // pertes du ballon, ramenées à ta consigne et ton local (essai normalisé : 65 °C dans 20 °C)
+  return {v40, use, loss, tot: use + loss, vTank: v40 * Math.max(0, 40 - ecs.Tf) / Math.max(1, ecs.T - ecs.Tf)};
+}
+// cuissons par an, calculées sur les 12 mois précédant le dernier relevé (au prorata si l'historique est plus court)
+function updateKilnN() {
+  if (readings.length < 2) { kilnN = 0; kilnSpan = 0; return; }
+  const last = dn(readings[readings.length-1].d), from = Math.max(last - 365, dn(readings[0].d));
+  let n = 0; for (const r of readings) { const t = dn(r.d); if (t > from && t <= last) n += +(r.f || 0); }
+  kilnSpan = last - from; kilnN = kilnSpan > 0 ? n * 365 / kilnSpan : 0;
+}
+const kilnRate = () => kilnN * kilnE / 365;          // kWh/jour attendus pour le four (estimations à venir)
+// énergie cumulée des cuissons, interpolée entre relevés comme l'index (une cuisson est rattachée à l'intervalle qui se termine au relevé où elle est notée)
+function kilnAt(n) {
+  const R = readings; if (!R.length) return 0; let c = 0;
+  for (let k = 0; k < R.length - 1; k++) {
+    const a = dn(R[k].d), b = dn(R[k+1].d), cb = c + (+(R[k+1].f || 0)) * kilnE;
+    if (n >= a && n <= b) return c + (cb - c) * (n - a) / (b - a);
+    c = cb;
+  }
+  return c;
+}
 
 /* ---- tarif réglementé option Base (CRE, open data data.gouv.fr) ---- */
 // grille de secours : TRV option Base TTC au 01/08/2026 (€/an, €/kWh)
@@ -381,14 +433,15 @@ const showLoc = () => { $('mLoc').textContent = loc ? 'Station : ' + loc.name + 
 const sortR = () => readings.sort((a,b) => a.d < b.d ? -1 : 1);
 $('fAdd').addEventListener('submit', e => {
   e.preventDefault();
-  const d = $('d').value, i = parseFloat($('ix').value);
+  const d = $('d').value, i = parseFloat($('ix').value), fv = parseInt($('fk').value, 10);
   if (!d || isNaN(i)) return;
-  readings = readings.filter(r => r.d !== d); readings.push({d, i}); sortR();
+  const rec = {d, i}; if (fv > 0) rec.f = fv;
+  readings = readings.filter(r => r.d !== d); readings.push(rec); sortR();
   const k = readings.findIndex(r => r.d === d);
   const bad = (k > 0 && readings[k-1].i > i) || (k < readings.length-1 && readings[k+1].i < i);
   $('mAdd').className = 'msg' + (bad ? ' err' : '');
   $('mAdd').textContent = bad ? 'Attention : index non croissant par rapport aux relevés voisins.' : 'Relevé enregistré.';
-  $('ix').value = ''; save('cdju.readings', readings); render(); autoDju(); syncOp({op:'set', d, i});
+  $('ix').value = ''; $('fk').value = ''; save('cdju.readings', readings); render(); autoDju(); syncOp(Object.assign({op:'set'}, rec));
 });
 $('tR').addEventListener('click', e => {
   const d = e.target.dataset.del; if (!d) return;
@@ -397,7 +450,7 @@ $('tR').addEventListener('click', e => {
 
 /* ---- import / export ---- */
 $('bExp').addEventListener('click', () => {
-  const csv = 'date;index\n' + readings.map(r => r.d + ';' + r.i).join('\n');
+  const csv = 'date;index;cuissons\n' + readings.map(r => r.d + ';' + r.i + (r.f ? ';' + r.f : '')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'}));
   a.download = 'releves-compteur.csv'; a.click();
@@ -407,12 +460,15 @@ $('fileImp').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   const txt = await f.text(); let n = 0;
   for (const line of txt.split(/\r?\n/)) {
-    const m = line.match(/(\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})\s*[;,\t]\s*([\d.,\s]+)/);
-    if (!m) continue;
-    let d = m[1]; if (d.includes('/')) d = d.slice(6)+'-'+d.slice(3,5)+'-'+d.slice(0,2);
-    const i = parseFloat(m[2].replace(/\s/g,'').replace(',', '.'));
+    // colonnes : date ; index ; cuissons (facultatif). Séparateur ; ou tabulation (virgule en repli)
+    let parts = line.replace(/^\uFEFF/, '').split(/[;\t]/); if (parts.length < 2) parts = line.split(',');
+    const dm = (parts[0] || '').trim().match(/^(\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})$/);
+    if (!dm) continue;
+    let d = dm[1]; if (d.includes('/')) d = d.slice(6)+'-'+d.slice(3,5)+'-'+d.slice(0,2);
+    const i = parseFloat((parts[1] || '').replace(/[\s\u00a0\u202f]/g,'').replace(',', '.'));
     if (isNaN(i)) continue;
-    readings = readings.filter(r => r.d !== d); readings.push({d, i}); n++;
+    const fv = parseInt((parts[2] || '').trim(), 10), rec = {d, i}; if (fv > 0) rec.f = fv;
+    readings = readings.filter(r => r.d !== d); readings.push(rec); n++;
   }
   sortR(); save('cdju.readings', readings); syncOp({op:'replace', readings}); $('mAdd').className='msg'; $('mAdd').textContent = n + ' relevé(s) importé(s).';
   e.target.value = ''; render(); autoDju();
@@ -514,7 +570,7 @@ function forecast(R) {
   }
   // intervalle à 95 % : dispersion d'une semaine autour du modèle + incertitude sur la pente (hors incertitude de la prévision météo)
   const ci = R && R.sigma != null ? 1.96 * Math.sqrt(R.sigma**2 + (djH * R.seA)**2) : null;
-  return {start: t0, end: t0 + 7, dju, tm, nObs, kwh: R ? kwh : null, ci};
+  return {start: t0, end: t0 + 7, dju, tm, nObs, kwh: R ? kwh : null, ci};   // hors four : les cuissons ne sont pas prévues à une semaine
 }
 let tm; const autoDju = () => { clearTimeout(tm); tm = setTimeout(() => { if (loc && readings.length > 1) updateDju(); }, 400); };
 
@@ -530,8 +586,14 @@ async function syPost(body) {
   const r = await fetch(sy.u, {method: 'POST', body: JSON.stringify(Object.assign({token: sy.t}, body))});   // text/plain : pas de pré-requête CORS
   const j = await r.json(); if (j.error) throw new Error(j.error); return j;
 }
+let syOld = false;
 function applyRemote(j) {
-  const rem = (j.readings || []).map(r => ({d: r.d, i: +r.i}));
+  const rem = (j.readings || []).map(r => { const o = {d: r.d, i: +r.i}; if (+r.f > 0) o.f = +r.f; return o; });
+  // script Google d'une version précédente : il ne garde pas les cuissons → on conserve celles de cet appareil
+  if (!rem.some(r => r.f) && readings.some(r => r.f)) {
+    const lf = new Map(readings.filter(r => r.f).map(r => [r.d, r.f])); rem.forEach(r => { if (lf.has(r.d)) r.f = lf.get(r.d); });
+    syMsg('Le script Google ne conserve pas encore les cuissons : mets-le à jour (voir « Mise en place »).', true); syOld = true;
+  }
   if (JSON.stringify(rem) !== JSON.stringify(readings)) { readings = rem; save('cdju.readings', readings); render(); autoDju(); }
   if (j.config) {                                   // réglages venant d'un autre appareil
     // on ne compare que les clés présentes dans la feuille : une clé absente (ancienne version de l'appli) ne change rien ici
@@ -560,7 +622,7 @@ async function syLoad(first) {
     if (first && !j.config) j = await syPost({op: 'config', config: localCfg()});
     save('cdju.dirty', false);
     applyRemote(j);
-    syMsg('Synchronisé avec Google Sheets (' + readings.length + ' relevés).');
+    if (!syOld) syMsg('Synchronisé avec Google Sheets (' + readings.length + ' relevés).');
   } catch(err) { syMsg('Échec de la synchronisation : ' + err.message, true); }
 }
 async function syncOp(body) {
@@ -603,11 +665,11 @@ function periods() {
   const first = dn(readings[0].d), last = dn(readings[readings.length-1].d);
   const T = temps[locKey()] || {}, out = [];
   for (let end = last; end - 7 >= first; end -= 7) {
-    const start = end - 7, kwh = indexAt(end) - indexAt(start);
+    const start = end - 7, tot = indexAt(end) - indexAt(start), kiln = kilnAt(end) - kilnAt(start), kwh = tot - kiln;   // kwh : hors four
     let dju = 0, ts = 0, nT = 0;
     for (let n = start; n < end; n++) { const t = T[ds(n)]; if (t != null) { dju += djuDay(t, base); ts += tmeanOf(t); nT++; } }
     let h = 0; for (let n = start; n < end; n++) if (heating(n)) h++;
-    out.unshift({start, end, kwh, dju: nT === 7 ? dju : null, tm: nT ? ts / nT : null, season: h === 7 ? 'on' : h === 0 ? 'off' : 'mix'});
+    out.unshift({start, end, kwh, tot, kiln, dju: nT === 7 ? dju : null, tm: nT ? ts / nT : null, season: h === 7 ? 'on' : h === 0 ? 'off' : 'mix'});
   }
   return out;
 }
@@ -671,10 +733,12 @@ function yearEst(Y, R, M) {
   let est = 0, djH = 0; const mdH = [];
   for (let n = Y0; n < Y1; n++) {
     if (n >= m0 && n < m1) continue;
-    if (ok) { const dj = M[ds(n).slice(5)] ?? M['02-28']; est += dayKwh(n, dj, R); if (heating(n)) { djH += dj; mdH.push(ds(n).slice(5)); } }
+    if (ok) { const dj = M[ds(n).slice(5)] ?? M['02-28']; est += dayKwh(n, dj, R) + kilnRate(); if (heating(n)) { djH += dj; mdH.push(ds(n).slice(5)); } }
     else est += avg;
   }
   const nEst = (Y1 - Y0) - nMeas;
+  // part du four : mesurée (cuissons notées) + attendue sur les jours estimés
+  const kilnMeas = m1 > m0 ? kilnAt(m1) - kilnAt(m0) : 0, kilnEst = ok ? kilnRate() * nEst : 0;
   // intervalle à 95 % sur la partie estimée : météo (variabilité des DJU de ces jours sur 2016–2025),
   // pente (erreur-type), dispersion hebdomadaire (semaines supposées indépendantes)
   let ci = null;
@@ -687,12 +751,12 @@ function yearEst(Y, R, M) {
     }
     ci = 1.96 * Math.sqrt((R.a * sdDju)**2 + (djH * R.seA)**2 + R.sigma**2 * nEst / 7);
   }
-  return {Y, meas, nMeas, est, nEst, nDays: Y1 - Y0, m0, m1, ok, M, ci};
+  return {Y, meas, nMeas, est, nEst, nDays: Y1 - Y0, m0, m1, ok, M, ci, kilnMeas, kilnEst};
 }
 function annual(P, R) {
   if (readings.length < 2) return ['c big', 'Estimation annuelle', '–', '', 'en attente de relevés'];
   const e = yearEst(+readings[readings.length-1].d.slice(0,4), R, refDjuByDay());
-  const detail = e.nMeas ? nf(e.meas,0) + ' kWh mesurés (' + fr(e.m0).slice(0,5) + ' → ' + fr(e.m1).slice(0,5) + ') + ' + nf(e.est,0) + ' kWh estimés sur ' + e.nEst + ' j' : 'aucun relevé dans l\'année, ' + e.nEst + ' j estimés';
+  const detail = e.nMeas ? nf(e.meas,0) + ' kWh mesurés (' + fr(e.m0).slice(0,5) + ' → ' + fr(e.m1).slice(0,5) + ') + ' + nf(e.est,0) + ' kWh estimés sur ' + e.nEst + ' j' + (e.kilnEst > 0.5 ? ' (dont ' + nf(e.kilnEst,0) + ' kWh de four au rythme de ' + nf(kilnN,0) + ' cuissons/an)' : '') : 'aucun relevé dans l\'année, ' + e.nEst + ' j estimés';
   return ['c big', 'Estimation ' + e.Y + ' (1/01 → 31/12)', (e.ok ? '' : '≈ ') + nf(e.meas + e.est, 0), e.ci != null ? '± ' + nf(e.ci,0) + ' kWh' : 'kWh',
     detail + (e.ok ? ' (modèle × DJU moyens ' + REF[0] + '–' + REF[1] + ')' : ' — provisoire : moyenne journalière, ' + (e.M ? 'min. 3 périodes avec DJU' : 'DJU moyens non chargés')) +
     (e.ci != null ? ' · intervalle à 95 % : météo des jours restants, pente et dispersion du modèle' : '') +
@@ -702,7 +766,7 @@ function annual(P, R) {
 }
 let YD = [];   // données annuelles pour le graphique
 function renderYears(R) {
-  if (readings.length < 2) { YD = []; $('tY').innerHTML = '<tr><td colspan="4"><small>Il faut au moins deux relevés.</small></td></tr>'; $('kilnOut').innerHTML = '<div><b>' + nf(kilnN * kilnE,0) + ' kWh/an</b><span>Four céramique</span></div>'; return; }
+  if (readings.length < 2) { YD = []; $('tY').innerHTML = '<tr><td colspan="4"><small>Il faut au moins deux relevés.</small></td></tr>'; $('kilnOut').innerHTML = ''; return; }
   const M = refDjuByDay(), y0 = +readings[0].d.slice(0,4), y1 = +readings[readings.length-1].d.slice(0,4), rows = [];
   YD = [];
   for (let Y = y1; Y >= y0; Y--) {
@@ -713,13 +777,19 @@ function renderYears(R) {
       if (t != null) dj += djuDay(t, base);
       else if (M) { dj += M[ds(n).slice(5)] ?? M['02-28']; compl = true; } else miss = true;
     }
-    YD.push({Y, conso: e.meas + e.est, cov: e.nMeas / e.nDays, full: !e.nEst, ok: e.ok, dju: miss ? null : dj, compl});
+    YD.push({Y, conso: e.meas + e.est, net: e.meas + e.est - e.kilnMeas - e.kilnEst, kiln: e.kilnMeas + e.kilnEst, cov: e.nMeas / e.nDays, full: !e.nEst, ok: e.ok, dju: miss ? null : dj, compl});
     rows.push('<tr><td>' + Y + '</td><td>' + nf(e.nMeas / e.nDays * 100, 0) + ' %</td><td>' + (miss ? '–' : (compl ? '≈ ' : '') + nf(dj, 0)) + '</td><td>' + (e.nEst ? (e.ok ? '' : '≈ ') + nf(e.meas + e.est, 0) + (e.ci != null ? ' ± ' + nf(e.ci,0) : '') + ' kWh' : '<b>' + nf(e.meas,0) + ' kWh</b>') + '</td></tr>');
   }
   const eL = yearEst(y1, R, M), tot = eL.meas + eL.est, kw = kilnN * kilnE, TF = tariff();
-  $('kilnOut').innerHTML = '<div><b>' + nf(kw,0) + ' kWh/an</b><span>' + nf(kilnN,0) + ' cuissons × ' + nf(kilnE,0) + ' kWh</span></div>' +
+  $('kilnN').value = nf(kilnN, 0) + (kilnSpan < 365 ? ' (sur ' + kilnSpan + ' j)' : '');
+  $('kilnOut').innerHTML = '<div><b>' + nf(kw,0) + ' kWh/an <small style="font-size:13px;font-weight:400;color:var(--mut)">soit ' + nf(kw * 7 / 365, 0) + ' kWh/7 j</small></b><span>' + nf(kilnN,0) + ' cuissons sur les 12 derniers mois × ' + nf(kilnE,0) + ' kWh</span></div>' +
     '<div><b>' + nf(kw * TF.kwh, 0) + ' €/an</b><span>soit ' + nf(kilnE * TF.kwh, 2) + ' € par cuisson</span></div>' +
     '<div><b>' + (tot > 0 ? nf(kw / tot * 100, 1) + ' %' : '–') + '</b><span>de la conso ' + y1 + ' (' + (eL.ok ? '' : '≈ ') + nf(tot,0) + ' kWh)</span></div>';
+  { const E = ecsEstimate();
+    $('ecsQpr').value = nf(qprAt(), 2);
+    $('ecsOut').innerHTML = '<div><b>' + nf(E.tot,0) + ' kWh/an <small style="font-size:13px;font-weight:400;color:var(--mut)">soit ' + nf(E.tot * 7 / 365, 0) + ' kWh/7 j</small></b><span>' + nf(E.use,0) + ' kWh pour chauffer l\'eau (' + nf(E.v40/365,0) + ' L/j à 40 °C, soit ' + nf(E.vTank/365,0) + ' L/j du ballon) + ' + nf(E.loss,0) + ' kWh de pertes du ballon</span></div>' +
+      '<div><b>' + nf(E.tot * TF.kwh, 0) + ' €/an</b><span>' + nf(E.tot / 365, 1) + ' kWh/jour</span></div>' +
+      '<div><b>' + (tot > 0 ? nf(E.tot / tot * 100, 1) + ' %' : '–') + '</b><span>de la conso ' + y1 + ' (hors pertes des tuyaux)</span></div>'; }
   $('tY').innerHTML = rows.join('') || '<tr><td colspan="4"><small>Aucune année couverte.</small></td></tr>';
 }
 
@@ -766,9 +836,10 @@ function render() {
   showLoc();
   $('tR').innerHTML = readings.slice().reverse().map((r,k,arr) => {
     const prev = arr[k+1]; const dl = prev ? r.i - prev.i : null;
-    return '<tr><td>' + esc(fr(dn(r.d))) + '</td><td>' + nf(r.i,1) + '</td><td>' + (dl == null ? '' : nf(dl,1)) + '</td><td><button data-del="' + esc(r.d) + '" aria-label="Supprimer">×</button></td></tr>';
-  }).join('') || '<tr><td colspan="4"><small>Aucun relevé.</small></td></tr>';
+    return '<tr><td>' + esc(fr(dn(r.d))) + '</td><td>' + nf(r.i,1) + '</td><td>' + (dl == null ? '' : nf(dl,1)) + '</td><td>' + (r.f ? nf(+r.f,0) : '') + '</td><td><button data-del="' + esc(r.d) + '" aria-label="Supprimer">×</button></td></tr>';
+  }).join('') || '<tr><td colspan="5"><small>Aucun relevé.</small></td></tr>';
 
+  updateKilnN();
   const P = periods(), R = regress(P), L = P[P.length-1], Pv = P[P.length-2];
   renderYears(R);
   { const TF = tariff();
@@ -776,18 +847,18 @@ function render() {
       (priceIn != null ? 'kWh saisi ' + nf(TF.kwh,4) + ' € (réglementé : ' + nf(TF.autoKwh,4) + ' €)' : nf(TF.kwh,4) + ' € TTC/kWh') + ' · ' +
       (aboIn != null ? 'abonnement saisi ' + nf(TF.abo,2) + ' €/an' : 'abonnement ' + nf(TF.abo,2) + ' € TTC/an' + (TF.interp ? ' (interpolé entre ' + TF.lo + ' et ' + TF.hi + ' kVA)' : '')) + '. Champs vides = valeurs automatiques.';
     $('price').placeholder = 'auto : ' + nf(TF.autoKwh,4); $('abo').placeholder = 'auto : ' + nf(TF.autoAbo,0); }
-  const delta = L && Pv ? (L.kwh - Pv.kwh) / Pv.kwh * 100 : null;
+  const delta = L && Pv && Pv.tot > 0 ? (L.tot - Pv.tot) / Pv.tot * 100 : null;
   const K = [
-    ['c', 'Conso 7 jours', L ? nf(L.kwh,0) : '–', 'kWh', L ? fr(L.start).slice(0,5) + ' → ' + fr(L.end).slice(0,5) + (delta != null ? ' · tendance vs sem. au ' + fr(Pv.end).slice(0,5) : '') : 'en attente de relevés', trend(delta)],
+    ['c', 'Conso 7 jours', L ? nf(L.tot,0) : '–', 'kWh', L ? fr(L.start).slice(0,5) + ' → ' + fr(L.end).slice(0,5) + (L.kiln > 0.5 ? ' · dont ' + nf(L.kiln,0) + ' kWh de four' : '') + (delta != null ? ' · tendance vs sem. au ' + fr(Pv.end).slice(0,5) : '') : 'en attente de relevés', trend(delta)],
     ['p', 'DJU 7 jours', L && L.dju != null ? nf(L.dju,0) : '–', '', 'base ' + nf(base, base % 1 ? 1 : 0) + ' °C'],
     (F => ['c', 'Prévision 7 jours suivants', F && F.kwh != null ? nf(F.kwh,0) : '–', F && F.ci != null ? '± ' + nf(F.ci,0) + ' kWh' : 'kWh',
-      F ? fr(F.start).slice(0,5) + ' → ' + fr(F.end).slice(0,5) + (F.kwh != null && L && L.kwh > 0 ? ' · tendance vs sem. au ' + fr(L.end).slice(0,5) : '') + ' · ' + nf(F.dju,0) + ' DJU (T moy ' + nf(F.tm,0) + ' °C' + (F.nObs ? ', dont ' + F.nObs + ' j déjà passés' : '') + ')' + (F.kwh == null ? ' · modèle : min. 3 périodes' : '') : 'prévisions météo non chargées',
+      F ? fr(F.start).slice(0,5) + ' → ' + fr(F.end).slice(0,5) + (F.kwh != null && L && L.kwh > 0 ? ' · hors four, tendance vs sem. au ' + fr(L.end).slice(0,5) : '') + ' · ' + nf(F.dju,0) + ' DJU (T moy ' + nf(F.tm,0) + ' °C' + (F.nObs ? ', dont ' + F.nObs + ' j déjà passés' : '') + ')'  + (F.kwh == null ? ' · modèle : min. 3 périodes' : '') : 'prévisions météo non chargées',
       F && F.kwh != null && L && L.kwh > 0 ? trend((F.kwh - L.kwh) / L.kwh * 100) : ''])(forecast(R)),
     annual(P, R)
   ];
   $('kpis').innerHTML = K.map(k => '<div class="kpi ' + k[0] + '"><i>' + k[1] + '</i><b>' + k[2] + (k[3] ? '<small>' + k[3] + '</small>' : '') + (k[5] || '') + '</b><span>' + k[4] + '</span></div>').join('');
 
-  $('tP').innerHTML = P.slice().reverse().map(p => '<tr><td>' + fr(p.start).slice(0,5) + ' → ' + fr(p.end) + '</td><td>' + nf(p.kwh,1) + '</td><td>' + nf(p.kwh/7,1) + '</td><td>' + nf(p.dju,1) + '</td><td>' + (p.tm == null ? '–' : nf(p.tm,1) + ' °C') + '</td></tr>').join('') || '<tr><td colspan="5"><small>Pas encore de période complète.</small></td></tr>';
+  $('tP').innerHTML = P.slice().reverse().map(p => '<tr><td>' + fr(p.start).slice(0,5) + ' → ' + fr(p.end) + '</td><td>' + nf(p.tot,1) + '</td><td>' + (p.kiln > 0.05 ? nf(p.kiln,0) : '') + '</td><td>' + nf(p.tot/7,1) + '</td><td>' + nf(p.dju,1) + '</td><td>' + (p.tm == null ? '–' : nf(p.tm,1) + ' °C') + '</td></tr>').join('') || '<tr><td colspan="6"><small>Pas encore de période complète.</small></td></tr>';
 
   if (!window.Chart) { $('eTime').textContent = $('eScat').textContent = 'Graphiques indisponibles (Chart.js non chargé, vérifie la connexion).'; return; }
   const ink = css('--ink'), mut = css('--mut'), line = css('--line'), cC = css('--c'), cP = css('--p');
@@ -797,7 +868,8 @@ function render() {
   const F = forecast(R), Q = F && F.kwh != null ? [...P, {end: F.end, kwh: null, dju: F.dju, f: F.kwh}] : P;
   if (P.length) chT = new Chart($('cTime'), {
     data: { labels: Q.map(p => fr(p.end) + (p.f != null ? ' (prév.)' : '')), datasets: [
-      {type:'bar', label:'Conso 7 j (kWh)', data:Q.map(p => p.kwh == null ? null : +p.kwh.toFixed(1)), backgroundColor:cC, yAxisID:'y', order:2, borderRadius:3, stack:'k'},
+      {type:'bar', label:'Conso hors four (kWh)', data:Q.map(p => p.kwh == null ? null : +p.kwh.toFixed(1)), backgroundColor:cC, yAxisID:'y', order:2, borderRadius:3, stack:'k'},
+      ...(P.some(p => p.kiln > 0.5) ? [{type:'bar', label:'Four (kWh)', data:Q.map(p => p.kiln == null || p.kiln < 0.05 ? null : +p.kiln.toFixed(1)), backgroundColor:'#e08a00', yAxisID:'y', order:2, borderRadius:3, stack:'k'}] : []),
       ...(Q !== P ? [{type:'bar', label:'Prévision (kWh)', data:Q.map(p => p.f == null ? null : +p.f.toFixed(1)), backgroundColor:cC.replace('rgb(', 'rgba(').replace(')', ', .3)'), borderColor:cC, borderWidth:1.5, borderDash:[4,3], yAxisID:'y', order:2, borderRadius:3, stack:'k'}] : []),
       {type:'line', label:'DJU 7 j', data:Q.map(p => p.dju == null ? null : +p.dju.toFixed(1)), borderColor:cP, backgroundColor:cP, yAxisID:'y1', tension:.25, pointRadius:3, order:1, spanGaps:true,
         segment:{borderDash:c => Q[c.p1DataIndex] && Q[c.p1DataIndex].f != null ? [5,4] : undefined}}
@@ -833,7 +905,7 @@ function render() {
       ]},
       options:{ maintainAspectRatio:false, plugins:{legend:{labels:{color:ink, usePointStyle:true, sort:(a,b) => a.datasetIndex - b.datasetIndex, filter: it => !it.text.startsWith('_')}},
           tooltip:{filter: it => it.raw && it.raw.l != null, callbacks:{label:c => (c.raw.l ? 'au ' + c.raw.l + ' : ' : '') + nf(c.raw.x,1) + ' DJU, ' + nf(c.raw.y,1) + ' kWh'}}},
-        scales:{ x:{min:0, title:{display:true, text:'DJU sur 7 jours'}}, y:{beginAtZero:true, title:{display:true, text:'kWh sur 7 jours'}} } }
+        scales:{ x:{min:0, title:{display:true, text:'DJU sur 7 jours'}}, y:{beginAtZero:true, title:{display:true, text:'kWh hors four sur 7 jours'}} } }
     });
   }
 
@@ -845,13 +917,13 @@ function render() {
     const fullY = YA.filter(y => y.full || y.cov >= 0.98);
     let fit = null;
     if (fullY.length >= 3) {
-      const n = fullY.length, mx = fullY.reduce((t,y) => t + y.dju, 0) / n, my = fullY.reduce((t,y) => t + y.conso, 0) / n;
-      let sxy = 0, sxx = 0, syy = 0; fullY.forEach(y => { sxy += (y.dju-mx)*(y.conso-my); sxx += (y.dju-mx)**2; syy += (y.conso-my)**2; });
-      if (sxx) { const a = sxy/sxx, b = my - a*mx; let res = 0; fullY.forEach(y => res += (y.conso - b - a*y.dju)**2);
+      const n = fullY.length, mx = fullY.reduce((t,y) => t + y.dju, 0) / n, my = fullY.reduce((t,y) => t + y.net, 0) / n;
+      let sxy = 0, sxx = 0, syy = 0; fullY.forEach(y => { sxy += (y.dju-mx)*(y.net-my); sxx += (y.dju-mx)**2; syy += (y.net-my)**2; });
+      if (sxx) { const a = sxy/sxx, b = my - a*mx; let res = 0; fullY.forEach(y => res += (y.net - b - a*y.dju)**2);
         fit = {a, b, r2: syy ? sxy*sxy/(sxx*syy) : 0, n, mx, sxx, sigma: n > 2 ? Math.sqrt(res / (n - 2)) : null}; }
     }
     $('yearNote').textContent = (fit ? 'Droite sur les ' + fit.n + ' années complètes : conso = ' + nf(fit.a,2) + ' × DJU ' + (fit.b < 0 ? '− ' : '+ ') + nf(Math.abs(fit.b),0) + ' kWh (R² = ' + nf(fit.r2,2) + '). ' : 'Droite affichée à partir de 3 années complètes. ') +
-      'Points vides : année incomplète, complétée par le modèle (non utilisée pour la droite). Bandes à 95 % calculées avec la loi de Student, larges tant qu\'il y a peu d\'années.';
+      'Conso hors cuissons notées (les années sans cuissons notées incluent le four). Points vides : année incomplète, complétée par le modèle (non utilisée pour la droite). Bandes à 95 % calculées avec la loi de Student, larges tant qu\'il y a peu d\'années.';
     const xs = YA.map(y => y.dju), x0 = Math.min(...xs) * 0.97, x1 = Math.max(...xs) * 1.03;
     const yearLabels = {id: 'yearLabels', afterDatasetsDraw(ch) {
       const ctx = ch.ctx; ctx.save(); ctx.font = '12px Literata, Georgia, serif'; ctx.fillStyle = ink; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
@@ -859,7 +931,7 @@ function render() {
       ctx.restore(); }};
     chY = new Chart($('cYear'), { type:'scatter',
       data:{ datasets:[
-        ...YA.map(y => ({label: String(y.Y), isYear: true, data:[{x: Math.round(y.dju), y: Math.round(y.conso)}],
+        ...YA.map(y => ({label: String(y.Y), isYear: true, data:[{x: Math.round(y.dju), y: Math.round(y.net)}],
           backgroundColor: (y.full || y.cov >= 0.98) ? colOf(y.Y) : 'rgba(0,0,0,0)', borderColor: colOf(y.Y), borderWidth: 2, pointRadius: 7, pointHoverRadius: 9})),
         ...(fit ? [{type:'line', label:'Tendance', data:[{x:x0, y:fit.b + fit.a*x0}, {x:x1, y:fit.b + fit.a*x1}], borderColor:ink, borderWidth:1.5, borderDash:[6,4], pointRadius:0, pointStyle:'line'}] : []),
         ...(fit && fit.sigma != null ? (() => {
@@ -878,8 +950,8 @@ function render() {
         })() : [])
       ]},
       options:{ maintainAspectRatio:false, layout:{padding:{top:18, right:30}}, plugins:{ legend:{labels:{color:ink, usePointStyle:true, filter: it => !it.text.startsWith('_') && !/^\d{4}$/.test(it.text)}},
-          tooltip:{filter: it => YA.some(v => String(v.Y) === it.dataset.label), callbacks:{label: c => { const y = YA.find(v => String(v.Y) === c.dataset.label); return y ? y.Y + ' : ' + ((y.full || y.cov >= 0.98) ? '' : '≈ ') + nf(y.conso,0) + ' kWh, ' + (y.compl ? '≈ ' : '') + nf(y.dju,0) + ' DJU (' + nf(y.conso / y.dju, 2) + ' kWh/DJU)' : 'Tendance'; }}}},
-        scales:{ x:{title:{display:true, text:'DJU de l\'année'}}, y:{title:{display:true, text:'Conso annuelle (kWh)'}} } },
+          tooltip:{filter: it => YA.some(v => String(v.Y) === it.dataset.label), callbacks:{label: c => { const y = YA.find(v => String(v.Y) === c.dataset.label); return y ? y.Y + ' : ' + ((y.full || y.cov >= 0.98) ? '' : '≈ ') + nf(y.net,0) + ' kWh, ' + (y.compl ? '≈ ' : '') + nf(y.dju,0) + ' DJU (' + nf(y.net / y.dju, 2) + ' kWh/DJU)' : 'Tendance'; }}}},
+        scales:{ x:{title:{display:true, text:'DJU de l\'année'}}, y:{title:{display:true, text:'Conso annuelle hors four (kWh)'}} } },
       plugins:[yearLabels]
     });
   } else $('yearNote').textContent = '';
@@ -902,7 +974,7 @@ function render() {
         {type:'line', label:'Signature (base ' + nf(B.Tb,1) + ' °C, approx.)', data:[{x:x0, y:B.b + B.a*7*(B.Tb - x0)}, {x:B.Tb, y:B.b}, {x:x1, y:B.b}], borderColor:ink, borderWidth:1.5, borderDash:[6,4], pointStyle:'line', pointRadius:0}
       ].filter(d => d.data.length)},
       options:{ maintainAspectRatio:false, plugins:{legend:{labels:{color:ink, usePointStyle:true, sort:(a,b) => a.datasetIndex - b.datasetIndex}}, tooltip:{callbacks:{label:c => (c.raw.l ? 'au ' + c.raw.l + ' : ' : '') + nf(c.raw.x,1) + ' °C, ' + nf(c.raw.y,1) + ' kWh'}}},
-        scales:{ x:{title:{display:true, text:'Température extérieure moyenne sur 7 jours (°C)'}}, y:{beginAtZero:true, title:{display:true, text:'kWh sur 7 jours'}} } }
+        scales:{ x:{title:{display:true, text:'Température extérieure moyenne sur 7 jours (°C)'}}, y:{beginAtZero:true, title:{display:true, text:'kWh hors four sur 7 jours'}} } }
     });
   }
 
@@ -918,13 +990,24 @@ function render() {
   $('eCus').style.display = CU.length ? 'none' : 'block'; $('cCus').style.display = CU.length ? 'block' : 'none';
   if (CU.length) {
     const last = CU.slice(-8), mr = last.reduce((s,x) => s + x.r, 0) / last.length, mp = last.reduce((s,x) => s + x.pred, 0) / last.length;
-    $('cus').textContent = 'Écart = conso mesurée − conso prévue par le modèle (avec les DJU réels). Une courbe cumulée qui oscille autour d\'un niveau stable : comportement inchangé ; une pente durable : changement réel (montante = surconsommation, descendante = économie). Sur les ' + last.length + ' dernières semaines : ' + (mr >= 0 ? '+' : '−') + nf(Math.abs(mr),1) + ' kWh/sem en moyenne (' + (mr >= 0 ? '+' : '−') + nf(Math.abs(mp ? mr / mp * 100 : 0),0) + ' %).';
+    const kw = (on, wk) => { const a = CU.filter(x => (x.p.kiln > 0.5) === wk && (x.p.season === 'on') === on); return a.length ? {m: a.reduce((t,x) => t + x.r, 0) / a.length, n: a.length} : null; };
+    const kOn = kw(true, true), kOff = kw(false, true), nOn = kw(true, false), nOff = kw(false, false);
+    const sg = v => (v >= 0 ? '+' : '−') + nf(Math.abs(v),0);
+    const dTxt = (k, n, lab) => k && n ? (k.m - n.m >= 0 ? '+' : '−') + nf(Math.abs(k.m - n.m),0) + ' kWh ' + lab + ' (' + k.n + ' sem.)' : null;
+    const parts = [dTxt(kOn, nOn, 'en saison de chauffe'), dTxt(kOff, nOff, 'hors saison')].filter(Boolean);
+    const kilnTxt = parts.length ? ' Semaines avec cuisson (triangles), écart par rapport aux semaines sans cuisson : ' + parts.join(' ; ') +
+      '. Proche de 0 : la valeur par cuisson est bien calée ; positif partout : cuissons plus gourmandes que prévu ; négatif en saison de chauffe seulement : la chaleur du four allège le chauffage.' : '';
+    $('cus').textContent = 'Écart = conso hors four mesurée − conso prévue par le modèle (avec les DJU réels). Une courbe cumulée qui oscille autour d\'un niveau stable : comportement inchangé ; une pente durable : changement réel (montante = surconsommation, descendante = économie). Sur les ' + last.length + ' dernières semaines : ' + (mr >= 0 ? '+' : '−') + nf(Math.abs(mr),1) + ' kWh/sem en moyenne (' + (mr >= 0 ? '+' : '−') + nf(Math.abs(mp ? mr / mp * 100 : 0),0) + ' %).' + kilnTxt;
     chU = new Chart($('cCus'), {
       data:{ labels: CU.map(x => fr(x.p.end)), datasets:[
         {type:'line', label:'Écart cumulé (kWh)', data:CU.map(x => +x.c.toFixed(1)), borderColor:cP, backgroundColor:cP, pointRadius:2, tension:.2, order:1},
-        {type:'bar', label:'Écart de la semaine (kWh)', data:CU.map(x => +x.r.toFixed(1)), backgroundColor:CU.map(x => x.r >= 0 ? cC.replace('rgb(', 'rgba(').replace(')', ', .45)') : 'rgba(31,122,77,.45)'), order:2}
+        {type:'bar', label:'Écart de la semaine (kWh)', data:CU.map(x => +x.r.toFixed(1)), backgroundColor:CU.map(x => x.r >= 0 ? cC.replace('rgb(', 'rgba(').replace(')', ', .45)') : 'rgba(31,122,77,.45)'), order:2},
+        ...(CU.some(x => x.p.kiln > 0.5) ? [{type:'line', label:'Semaine avec cuisson', showLine:false, order:0,
+          data:CU.map(x => x.p.kiln > 0.5 ? +x.r.toFixed(1) : null), pointStyle:'triangle', pointRadius:6, pointHoverRadius:8,
+          backgroundColor:'#e08a00', borderColor:'#e08a00'}] : [])
       ]},
-      options:{ maintainAspectRatio:false, interaction:{mode:'index', intersect:false}, plugins:{legend:{labels:{color:ink}}},
+      options:{ maintainAspectRatio:false, interaction:{mode:'index', intersect:false}, plugins:{legend:{labels:{color:ink, usePointStyle:true}},
+          tooltip:{callbacks:{afterBody: it => { const x = CU[it[0].dataIndex]; return x && x.p.kiln > 0.5 ? 'Four : ' + nf(x.p.kiln,0) + ' kWh retirés' : ''; }}}},
         scales:{ x:{ticks:{maxRotation:0, autoSkip:true, autoSkipPadding:8}}, y:{title:{display:true, text:'kWh'}} } }
     });
   }
