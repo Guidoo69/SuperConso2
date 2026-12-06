@@ -425,7 +425,13 @@ async function updateTariff() {
 }
 if (winterIn != null) $('winter').value = winterIn;
 if (talonIn != null) $('talon').value = talonIn;
-$('d').value = new Date().toISOString().slice(0,10);
+// date proposée : 7 jours après le dernier relevé (tant que l'utilisateur ne l'a pas changée)
+let dTouched = false;
+$('d').addEventListener('input', () => { dTouched = true; });
+function proposeDate() {
+  if (dTouched || document.activeElement === $('d')) return;
+  $('d').value = readings.length ? ds(dn(readings[readings.length-1].d) + 7) : new Date().toISOString().slice(0,10);
+}
 const locKey = () => loc ? loc.lat.toFixed(3)+','+loc.lon.toFixed(3) : null;
 const showLoc = () => { $('mLoc').textContent = loc ? 'Station : ' + loc.name + ' (' + loc.lat.toFixed(2) + ', ' + loc.lon.toFixed(2) + ')' : 'Aucune commune choisie.'; };
 
@@ -441,7 +447,7 @@ $('fAdd').addEventListener('submit', e => {
   const bad = (k > 0 && readings[k-1].i > i) || (k < readings.length-1 && readings[k+1].i < i);
   $('mAdd').className = 'msg' + (bad ? ' err' : '');
   $('mAdd').textContent = bad ? 'Attention : index non croissant par rapport aux relevés voisins.' : 'Relevé enregistré.';
-  $('ix').value = ''; $('fk').value = ''; save('cdju.readings', readings); render(); autoDju(); syncOp(Object.assign({op:'set'}, rec));
+  $('ix').value = ''; $('fk').value = ''; dTouched = false; save('cdju.readings', readings); render(); autoDju(); syncOp(Object.assign({op:'set'}, rec));
 });
 $('tR').addEventListener('click', e => {
   const d = e.target.dataset.del; if (!d) return;
@@ -849,7 +855,7 @@ function render() {
     return '<tr><td>' + esc(fr(dn(r.d))) + '</td><td>' + nf(r.i,1) + '</td><td>' + (dl == null ? '' : nf(dl,1)) + '</td><td>' + (r.f ? nf(+r.f,0) : '') + '</td><td><button data-del="' + esc(r.d) + '" aria-label="Supprimer">×</button></td></tr>';
   }).join('') || '<tr><td colspan="5"><small>Aucun relevé.</small></td></tr>';
 
-  updateKilnN();
+  updateKilnN(); proposeDate();
   const P = periods(), R = regress(P), L = P[P.length-1], Pv = P[P.length-2];
   renderYears(R);
   { const TF = tariff();
