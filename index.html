@@ -558,7 +558,7 @@ async function updateForecast() {
   if (!loc) return;
   try {
     const d = await getDaily('https://api.open-meteo.com/v1/forecast?latitude=' + loc.lat + '&longitude=' + loc.lon + '&daily=temperature_2m_max,temperature_2m_min&timezone=Europe%2FParis&past_days=14&forecast_days=16');
-    fc = {key: locKey(), days: d}; save('cdju.fc', fc); render();
+    fc = {key: locKey(), days: d, at: new Date().toISOString()};   // at : date/heure de récupération des prévisions save('cdju.fc', fc); render();
   } catch(err) { $('mDju').className = 'msg err'; $('mDju').textContent = 'Prévisions météo indisponibles : ' + err.message; }
 }
 // prévision sur les 7 jours qui suivent la dernière période mesurée (celle de « Conso 7 jours »)
@@ -874,7 +874,8 @@ function render() {
       const det = F ? fr(F.start).slice(0,5) + ' → ' + fr(F.end).slice(0,5) + ' · ' + nf(F.dju,0) + ' DJU (T moy ' + nf(F.tm,0) + ' °C' + (F.nObs ? ', ' + F.nObs + ' j passés' : '') + ')' + (F.kwh == null ? ' · modèle : min. 3 périodes' : '')
         : (fc ? 'au-delà de l\'horizon des prévisions météo' : 'prévisions météo non chargées');
       return '<div style="' + (w ? 'margin-top:8px;padding-top:8px;border-top:1px solid var(--line)' : '') + '">' + head + '<span>' + det + '</span></div>';
-    })(forecast(R, w))).join('') + (L && L.kwh > 0 ? '<span>tendance vs sem. au ' + fr(L.end).slice(0,5) + ' (hors four)</span>' : '')},
+    })(forecast(R, w))).join('') + (L && L.kwh > 0 ? '<span>tendance vs sem. au ' + fr(L.end).slice(0,5) + ' (hors four)</span>' : '') +
+      (fc && fc.key === locKey() ? '<span>Prévisions météo Open-Meteo ' + (fc.at ? 'du ' + new Date(fc.at).toLocaleString('fr-FR', {timeZone:'Europe/Paris', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}).replace(' ', ' à ') : '(date inconnue, rechargement en cours)') + '</span>' : '')},
     annual(P, R)
   ];
   $('kpis').innerHTML = K.map(k => k.html ? '<div class="kpi c big">' + k.html + '</div>' : '<div class="kpi ' + k[0] + '"><i>' + k[1] + '</i><b>' + k[2] + (k[3] ? '<small>' + k[3] + '</small>' : '') + (k[5] || '') + '</b><span>' + k[4] + '</span></div>').join('');
