@@ -558,7 +558,8 @@ async function updateForecast() {
   if (!loc) return;
   try {
     const d = await getDaily('https://api.open-meteo.com/v1/forecast?latitude=' + loc.lat + '&longitude=' + loc.lon + '&daily=temperature_2m_max,temperature_2m_min&timezone=Europe%2FParis&past_days=14&forecast_days=16');
-    fc = {key: locKey(), days: d, at: new Date().toISOString()};   // at : date/heure de récupération des prévisions save('cdju.fc', fc); render();
+    fc = {key: locKey(), days: d, at: new Date().toISOString()};   // at : date/heure de récupération des prévisions
+    save('cdju.fc', fc); render();
   } catch(err) { $('mDju').className = 'msg err'; $('mDju').textContent = 'Prévisions météo indisponibles : ' + err.message; }
 }
 // prévision sur les 7 jours qui suivent la dernière période mesurée (celle de « Conso 7 jours »)
