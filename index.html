@@ -274,6 +274,11 @@ function doPost(e) {
       <div class="fig"><canvas id="cTime"></canvas><div class="empty" id="eTime">Ajoute au moins deux relevés espacés de 7 jours ou plus.</div></div>
     </div>
     <div class="card">
+      <h2>Répartition des DJU sur 7 jours</h2>
+      <div class="fig"><canvas id="cHist"></canvas><div class="empty" id="eHist">Il faut des périodes de 7 jours avec températures.</div></div>
+      <small id="histNote"></small>
+    </div>
+    <div class="card">
       <h2>Conso en fonction des DJU</h2>
       <div class="fig"><canvas id="cScat"></canvas><div class="empty" id="eScat">Il faut au moins trois périodes avec DJU.</div></div>
       <small id="reg"></small>
@@ -848,7 +853,7 @@ const trend = v => v == null || !isFinite(v) ? '' : '<em class="tr ' + (v >= 0 ?
 
 /* ---- affichage ---- */
 const css = v => { const e = $('probe'); e.style.color = 'var(' + v + ')'; return getComputedStyle(e).color; };
-let chT, chS, chG, chU, chY;
+let chT, chS, chG, chU, chY, chH;
 function render() {
   showLoc();
   $('tR').innerHTML = readings.slice().reverse().map((r,k,arr) => {
@@ -886,7 +891,7 @@ function render() {
   if (!window.Chart) { $('eTime').textContent = $('eScat').textContent = 'Graphiques indisponibles (Chart.js non chargé, vérifie la connexion).'; return; }
   const ink = css('--ink'), mut = css('--mut'), line = css('--line'), cC = css('--c'), cP = css('--p');
   Chart.defaults.color = mut; Chart.defaults.borderColor = line; Chart.defaults.font.family = 'Literata, Georgia, serif';
-  chT && chT.destroy(); chS && chS.destroy(); chG && chG.destroy(); chU && chU.destroy(); chY && chY.destroy(); chT = chS = chG = chU = chY = null;
+  chT && chT.destroy(); chS && chS.destroy(); chG && chG.destroy(); chU && chU.destroy(); chY && chY.destroy(); chH && chH.destroy(); chT = chS = chG = chU = chY = chH = null;
   $('eTime').style.display = P.length ? 'none' : 'block'; $('cTime').style.display = P.length ? 'block' : 'none';
   const FF = [forecast(R, 0), forecast(R, 1)].filter(F => F && F.kwh != null);
   const Q = FF.length ? [...P, ...FF.map(F => ({end: F.end, kwh: null, dju: F.dju, f: F.kwh}))] : P;
@@ -931,6 +936,26 @@ function render() {
           tooltip:{filter: it => it.raw && it.raw.l != null, callbacks:{label:c => (c.raw.l ? 'au ' + c.raw.l + ' : ' : '') + nf(c.raw.x,1) + ' DJU, ' + nf(c.raw.y,1) + ' kWh'}}},
         scales:{ x:{min:0, title:{display:true, text:'DJU sur 7 jours'}}, y:{beginAtZero:true, title:{display:true, text:'kWh hors four sur 7 jours'}} } }
     });
+  }
+
+  /* histogramme des DJU 7 jours */
+  { const H = P.filter(p => p.dju != null);
+    $('eHist').style.display = H.length ? 'none' : 'block'; $('cHist').style.display = H.length ? 'block' : 'none';
+    if (H.length) {
+      const W = 10, nb = Math.max(1, Math.ceil((Math.max(...H.map(p => p.dju)) + 0.001) / W));
+      const cnt = k => Array.from({length: nb}, (_, i) => H.filter(p => (k == null || (k ? p.season === 'on' : p.season !== 'on')) && Math.min(nb - 1, Math.floor(p.dju / W)) === i).length);
+      const on = cnt(true), off = cnt(false), qs = H.map(p => p.dju).sort((a,b) => a - b), q = f => qs[Math.min(qs.length - 1, Math.floor(f * qs.length))];
+      const onD = H.filter(p => p.season === 'on').map(p => p.dju), mOn = onD.length ? onD.reduce((a,b) => a + b, 0) / onD.length : null;
+      $('histNote').textContent = H.length + ' périodes de 7 jours, classes de ' + W + ' DJU (base ' + nf(base, base % 1 ? 1 : 0) + ' °C) · médiane ' + nf(q(0.5),0) + ' DJU, 90 % des semaines sous ' + nf(q(0.9),0) + ' DJU' + (mOn != null ? ' · moyenne en saison de chauffe : ' + nf(mOn,0) + ' DJU/7 j' : '') + '.';
+      chH = new Chart($('cHist'), { type:'bar',
+        data:{ labels: Array.from({length: nb}, (_, i) => (i * W) + '–' + ((i + 1) * W)), datasets:[
+          {label:'Saison de chauffe', data:on, backgroundColor:cP, stack:'h', borderRadius:2},
+          {label:'Hors saison / à cheval', data:off, backgroundColor:cP.replace('rgb(', 'rgba(').replace(')', ', .35)'), stack:'h', borderRadius:2}
+        ]},
+        options:{ maintainAspectRatio:false, plugins:{legend:{labels:{color:ink}}, tooltip:{callbacks:{title: it => it[0].label + ' DJU sur 7 j', label: c => c.dataset.label + ' : ' + c.raw + ' semaine' + (c.raw > 1 ? 's' : '')}}},
+          scales:{ x:{stacked:true, title:{display:true, text:'DJU sur 7 jours'}, ticks:{maxRotation:0, autoSkip:true}}, y:{stacked:true, beginAtZero:true, title:{display:true, text:'Nombre de semaines'}, ticks:{precision:0}} } }
+      });
+    } else $('histNote').textContent = '';
   }
 
   /* conso annuelle vs DJU (nuage x/y) */
