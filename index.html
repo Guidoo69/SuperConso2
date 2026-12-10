@@ -687,9 +687,14 @@ function periods() {
   return out;
 }
 const INCL_YEARS = [2024, 2025, 2026];   // seules années prises en compte dans la régression (les autres sont affichées, exclues)
+const yearsTxt = () => INCL_YEARS[0] + '–' + INCL_YEARS[INCL_YEARS.length - 1];
 const excluded = p => { for (let n = p.start; n < p.end; n++) if (!INCL_YEARS.includes(+ds(n).slice(0,4))) return true; return false; };
-// Saison de chauffe : du 1er octobre au 15 avril inclus
-const heating = n => { const md = ds(n).slice(5); return md >= '10-01' || md <= '04-15'; };
+// saison de chauffe fixe ('MM-JJ') : du 22 septembre au 15 mai inclus (saison qui ajuste le mieux les semaines réelles)
+const season = {s: '09-22', e: '05-15'};
+const mdFr = md => md.slice(3) + '/' + md.slice(0,2);
+const seasonLabel = () => mdFr(season.s) + ' → ' + mdFr(season.e);
+const heating = n => { const md = ds(n).slice(5), a = season.s, b = season.e; return a <= b ? md >= a && md <= b : md >= a || md <= b; };
+try { localStorage.removeItem('cdju.season'); } catch (e) {}
 const djuAt = (p, Tb) => { const T = temps[locKey()] || {}; let s = 0;
   for (let n = p.start; n < p.end; n++) { const t = T[ds(n)]; if (t == null) return null; s += djuDay(t, Tb); } return s; };
 // forme saisonnière du talon : 1 mi-janvier, 0 mi-juillet (eau froide plus froide, éclairage)
@@ -909,8 +914,8 @@ function render() {
   });
   const all = P.filter(p => p.dju != null), pts = all.filter(p => !excluded(p)), ex = all.filter(excluded);
   $('eScat').style.display = pts.length >= 3 ? 'none' : 'block'; $('cScat').style.display = pts.length >= 3 ? 'block' : 'none';
-  $('reg').textContent = R ? 'Saison de chauffe (1/10 → 15/04) : conso 7 j = talon + ' + nf(R.a,2) + ' × DJU (R² = ' + nf(R.r2,3) + ', ' + R.n + ' périodes) · ' + (R.src === 'extrapolé' ? 'talon ' + nf(R.b,0) + ' kWh/7 j extrapolé par la droite (pas de relevés de juin–juillet : saisis-le)' :
-    'talon saisonnier : ' + nf(R.T0,0) + ' kWh/7 j en été (' + (R.src === 'saisi' ? 'saisi' : 'moyenne de ' + R.ns + ' périodes de juin–juillet') + ') → ' + nf(R.T0*(1+R.k),0) + ' en hiver (+' + nf(R.k*100,0) + ' %, ' + ({'ajusté':'ajusté sur ' + R.nOff + ' périodes avril–septembre hors août', 'saisi':'saisi', 'défaut':'valeur par défaut : eau froide plus froide + éclairage'})[R.kSrc] + ')') + ' · points vides : hors saison ou à cheval sur le 1/10 ou le 15/04' + (ex.length ? ' · ' + ex.length + ' période(s) hors ' + INCL_YEARS.join('–') + ' exclue(s), en croix' : '') : '';
+  $('reg').textContent = R ? 'Saison de chauffe (' + seasonLabel() + ') : conso 7 j = talon + ' + nf(R.a,2) + ' × DJU (R² = ' + nf(R.r2,3) + ', ' + R.n + ' périodes) · ' + (R.src === 'extrapolé' ? 'talon ' + nf(R.b,0) + ' kWh/7 j extrapolé par la droite (pas de relevés de juin–juillet : saisis-le)' :
+    'talon saisonnier : ' + nf(R.T0,0) + ' kWh/7 j en été (' + (R.src === 'saisi' ? 'saisi' : 'moyenne de ' + R.ns + ' périodes de juin–juillet') + ') → ' + nf(R.T0*(1+R.k),0) + ' en hiver (+' + nf(R.k*100,0) + ' %, ' + ({'ajusté':'ajusté sur ' + R.nOff + ' périodes avril–septembre hors août', 'saisi':'saisi', 'défaut':'valeur par défaut : eau froide plus froide + éclairage'})[R.kSrc] + ')') + ' · points vides : hors saison ou à cheval sur le début ou la fin de saison' + (ex.length ? ' · ' + ex.length + ' période(s) hors ' + INCL_YEARS.join('–') + ' exclue(s), en croix' : '') : '';
   if (pts.length >= 3) {
     const xmax = Math.max(...all.map(p => p.dju)) * 1.05;
     chS = new Chart($('cScat'), { type:'scatter',
