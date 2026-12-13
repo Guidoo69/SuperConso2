@@ -861,7 +861,7 @@ const trend = v => v == null || !isFinite(v) ? '' : '<em class="tr ' + (v >= 0 ?
 /* ---- affichage ---- */
 const css = v => { const e = $('probe'); e.style.color = 'var(' + v + ')'; return getComputedStyle(e).color; };
 let chT, chS, chG, chU, chY, chH;
-$('tScroll').addEventListener('input', () => { if (!chT) return; const v = +$('tScroll').value; chT.options.scales.x.min = v; chT.options.scales.x.max = v + 51; chT.update('none'); });
+$('tScroll').addEventListener('input', () => { if (!chT) return; const v = +$('tScroll').value; chT.options.scales.x.min = v; chT.options.scales.x.max = v + 103; chT.update('none'); });
 function render() {
   showLoc();
   $('tR').innerHTML = readings.slice().reverse().map((r,k,arr) => {
@@ -903,7 +903,7 @@ function render() {
   $('eTime').style.display = P.length ? 'none' : 'block'; $('cTime').style.display = P.length ? 'block' : 'none';
   const FF = [forecast(R, 0), forecast(R, 1)].filter(F => F && F.kwh != null);
   const Q = FF.length ? [...P, ...FF.map(F => ({end: F.end, kwh: null, dju: F.dju, f: F.kwh}))] : P;
-  const TW = 52, nQ = Q.length, sc = $('tScroll'), wasEnd = +sc.value >= +sc.max;
+  const TW = 104, nQ = Q.length, sc = $('tScroll'), wasEnd = +sc.value >= +sc.max;
   sc.style.display = nQ > TW ? 'block' : 'none'; sc.max = Math.max(0, nQ - TW); if (wasEnd || +sc.value > +sc.max) sc.value = sc.max;
   if (P.length) chT = new Chart($('cTime'), {
     data: { labels: Q.map(p => fr(p.end) + (p.f != null ? ' (prév.)' : '')), datasets: [
