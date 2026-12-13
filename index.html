@@ -607,7 +607,8 @@ function applyRemote(j) {
   // script Google d'une version précédente : il ne garde pas les cuissons → on conserve celles de cet appareil
   if (!rem.some(r => r.f) && readings.some(r => r.f)) {
     const lf = new Map(readings.filter(r => r.f).map(r => [r.d, r.f])); rem.forEach(r => { if (lf.has(r.d)) r.f = lf.get(r.d); });
-    syMsg('Le script Google ne conserve pas encore les cuissons : mets-le à jour (voir « Mise en place »).', true); syOld = true;
+    // la feuille a perdu les cuissons mais cet appareil les a : on les y remet ; si le script ne les garde toujours pas, il est trop ancien
+    syPost({op: 'replace', readings: rem}).then(k => { if (!(k.readings || []).some(r => +r.f > 0)) { syMsg('Le script Google ne conserve pas encore les cuissons : mets-le à jour (voir « Mise en place »).', true); syOld = true; } else syMsg('Cuissons restaurées dans Google Sheets.'); }).catch(() => {});
   }
   if (JSON.stringify(rem) !== JSON.stringify(readings)) { readings = rem; save('cdju.readings', readings); render(); autoDju(); }
   if (j.config) {                                   // réglages venant d'un autre appareil
@@ -630,7 +631,7 @@ async function syLoad(first) {
     const dirty = load('cdju.dirty', false);
     if ((first || dirty) && readings.length) {        // fusion : relevés locaux + distants (le distant l'emporte à date égale)
       const m = new Map(readings.map(r => [r.d, r]));
-      for (const r of j.readings || []) m.set(r.d, {d: r.d, i: +r.i});
+      for (const r of j.readings || []) { const o = {d: r.d, i: +r.i}, f = +r.f > 0 ? +r.f : (m.get(r.d) || {}).f; if (f) o.f = f; m.set(r.d, o); }   // garde les cuissons (distantes, sinon locales)
       const merged = [...m.values()].sort((a,b) => a.d < b.d ? -1 : 1);
       j = await syPost({op: 'replace', readings: merged});
     }
