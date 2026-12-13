@@ -38,9 +38,9 @@ th:first-child,td:first-child{text-align:left}
 th{font-weight:600;color:var(--mut);font-size:13px}
 td button{min-height:32px;width:auto;padding:2px 10px;background:transparent;color:var(--c);border:1px solid var(--line)}
 .scroll{overflow-x:auto;max-height:340px;overflow-y:auto}
-.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;max-width:1300px;margin:0 auto}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-width:1300px;margin:0 auto}
 @media(max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:600px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi.big{grid-column:1/-1}}
+@media(max-width:600px){.kpis{grid-template-columns:minmax(0,1fr)}}
 .kpi{background:var(--card);border:1px solid var(--line);border-top:3px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
 .kpi i{font-style:normal;font-size:13px;color:var(--mut)}
 .kpi b{font-size:clamp(22px,2.6vw,30px);line-height:1.1;font-weight:600;overflow-wrap:anywhere}
@@ -880,8 +880,8 @@ function render() {
     $('price').placeholder = 'auto : ' + nf(TF.autoKwh,4); $('abo').placeholder = 'auto : ' + nf(TF.autoAbo,0); }
   const delta = L && Pv && Pv.tot > 0 ? (L.tot - Pv.tot) / Pv.tot * 100 : null;
   const K = [
-    ['c', 'Conso 7 jours', L ? nf(L.tot,0) : '–', 'kWh', L ? fr(L.start).slice(0,5) + ' → ' + fr(L.end).slice(0,5) + (L.kiln > 0.5 ? ' · dont ' + nf(L.kiln,0) + ' kWh de four' : '') + (delta != null ? ' · tendance vs sem. au ' + fr(Pv.end).slice(0,5) : '') : 'en attente de relevés', trend(delta)],
-    ['p', 'DJU 7 jours', L && L.dju != null ? nf(L.dju,0) : '–', '', 'base ' + nf(base, base % 1 ? 1 : 0) + ' °C'],
+    {cls: 'c', html: '<i>Conso 7 jours</i><b>' + (L ? nf(L.tot,0) : '–') + '<small>kWh</small>' + trend(delta) + '</b><span>' + (L ? fr(L.start).slice(0,5) + ' → ' + fr(L.end).slice(0,5) + (L.kiln > 0.5 ? ' · dont ' + nf(L.kiln,0) + ' kWh de four' : '') + (delta != null ? ' · tendance vs sem. au ' + fr(Pv.end).slice(0,5) : '') : 'en attente de relevés') + '</span>' +
+      '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:2px"><i>DJU 7 jours</i><b style="color:var(--p)">' + (L && L.dju != null ? nf(L.dju,0) : '–') + '</b><span>base ' + nf(base, base % 1 ? 1 : 0) + ' °C' + (L && L.tm != null ? ' · T moy ' + nf(L.tm,0) + ' °C' : '') + '</span></div>'},
     {html: '<i>Prévisions (hors four)</i>' + [0, 1].map(w => (F => {
       const head = '<b style="display:flex;align-items:baseline;gap:6px;flex-wrap:wrap"><span style="font-size:15px;font-weight:600;color:var(--mut);min-width:34px">S+' + (w + 1) + '</span>' +
         (F && F.kwh != null ? nf(F.kwh,0) : '–') + '<small>' + (F && F.ci != null ? '± ' + nf(F.ci,0) + ' kWh' : 'kWh') + '</small>' +
@@ -893,7 +893,7 @@ function render() {
       (fc && fc.key === locKey() ? '<span>Prévisions météo Open-Meteo ' + (fc.at ? 'du ' + new Date(fc.at).toLocaleString('fr-FR', {timeZone:'Europe/Paris', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}).replace(' ', ' à ') : '(date inconnue, rechargement en cours)') + '</span>' : '')},
     annual(P, R)
   ];
-  $('kpis').innerHTML = K.map(k => k.html ? '<div class="kpi c big">' + k.html + '</div>' : '<div class="kpi ' + k[0] + '"><i>' + k[1] + '</i><b>' + k[2] + (k[3] ? '<small>' + k[3] + '</small>' : '') + (k[5] || '') + '</b><span>' + k[4] + '</span></div>').join('');
+  $('kpis').innerHTML = K.map(k => k.html ? '<div class="kpi ' + (k.cls || 'c big') + '">' + k.html + '</div>' : '<div class="kpi ' + k[0] + '"><i>' + k[1] + '</i><b>' + k[2] + (k[3] ? '<small>' + k[3] + '</small>' : '') + (k[5] || '') + '</b><span>' + k[4] + '</span></div>').join('');
 
   $('tP').innerHTML = P.slice().reverse().map(p => '<tr><td>' + fr(p.start).slice(0,5) + ' → ' + fr(p.end) + '</td><td>' + nf(p.tot,1) + '</td><td>' + (p.kiln > 0.05 ? nf(p.kiln,0) : '') + '</td><td>' + nf(p.tot/7,1) + '</td><td>' + nf(p.dju,1) + '</td><td>' + (p.tm == null ? '–' : nf(p.tm,1) + ' °C') + '</td></tr>').join('') || '<tr><td colspan="6"><small>Pas encore de période complète.</small></td></tr>';
 
