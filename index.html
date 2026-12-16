@@ -2,8 +2,18 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Suivi conso électrique & DJU</title>
+<!-- app installable : écran d'accueil iPhone, Dock du Mac -->
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Conso DJU">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#eaf2f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1217" media="(prefers-color-scheme: dark)">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
@@ -16,7 +26,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#eaf2f8,#0f1217);--field:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e6e8ee);--mut:light-dark(#5b6170,#9aa1b2);--line:light-dark(#d8e2ec,#262b35);--card:light-dark(#fff,#161a22);--c:#c1121f;--p:light-dark(#0b4f8a,#4b9ad8)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Literata,Georgia,serif;overflow-x:clip}
+body{margin:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:var(--bg);color:var(--ink);font:16px/1.5 Literata,Georgia,serif;overflow-x:clip}
 header,.band{padding:clamp(18px,3vw,36px) max(4vw,16px)}
 header{border-bottom:1px solid var(--line)}
 h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 6px;font-weight:600;text-wrap:balance}
@@ -252,7 +262,7 @@ function doPost(e) {
       <h2>Synchronisation Google Sheets</h2>
       <p class="msg" id="sySt" style="margin-top:0">Non connecté : les données restent dans ce navigateur.</p>
       <label for="syU">Adresse de l'application Web Google</label>
-      <input id="syU" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+      <input id="syU" placeholder="https://script.google.com/macros/s/…/exec (ou le lien de configuration)" autocomplete="off">
       <label for="syT">Jeton (mot de passe du script)</label>
       <input id="syT" type="password" autocomplete="off">
       <div class="row" style="margin-top:10px">
@@ -667,7 +677,9 @@ async function syncOp(body) {
 }
 let cfgT; function cfgChanged() { if (!sy) return; clearTimeout(cfgT); cfgT = setTimeout(() => syncOp({op: 'config', config: localCfg()}), 800); }
 $('syC').addEventListener('click', () => {
-  const u = $('syU').value.trim(), t = $('syT').value;
+  let u = $('syU').value.trim(), t = $('syT').value;
+  const mm = u.match(/#sync=([A-Za-z0-9+/=]+)/);          // lien de configuration collé tel quel
+  if (mm) { try { const c = JSON.parse(decodeURIComponent(escape(atob(mm[1])))); u = c.u; t = c.t; $('syU').value = u; $('syT').value = t; } catch(e) {} }
   if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(u)) { syMsg('L\'adresse doit commencer par https://script.google.com/', true); return; }
   sy = {u, t}; save('cdju.sync', sy); syLoad(true);
 });
@@ -1097,6 +1109,9 @@ function render() {
 window.addEventListener('load', () => { render(); updateTariff(); syLoad(syNew); autoDju(); if (loc && !(readings.length > 1)) updateForecast(); });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
 }
+
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost'))   // ouverture hors ligne
+  navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
 </html>
