@@ -823,7 +823,7 @@ function annual(P, R) {
     (e.ci != null ? ' · intervalle à 95 % : météo des jours restants, pente et dispersion du modèle' : '') +
     (TF => { const E = e.meas + e.est, en = E * TF.kwhHT, tot = en + TF.fixed;
       return '<em class="cost">Coût ≈ ' + nf(tot * (1 + TF.tva), 0) + (e.ci != null ? ' ± ' + nf(e.ci * TF.kwhHT * (1 + TF.tva), 0) : '') + ' € TTC/an : énergie ' + nf(en, 0) + ' € HT (dont accise ' + nf(E * TF.ac, 0) + ' €) + abonnement ' + nf(TF.abo, 0) + ' € HT + CTA ' + nf(TF.cta, 0) + ' € HT = ' + nf(tot, 0) + ' € HT, + TVA 20 % ' + nf(tot * TF.tva, 0) + ' €</em>'; })(tariff()) +
-    (billKwh ? '<em class="cost">Estimation fournisseur : ' + nf(billKwh,0) + ' kWh, projection ' + (e.meas + e.est >= billKwh ? '+' : '−') + nf(Math.abs(e.meas + e.est - billKwh),0) + ' kWh' + (e.ci != null && Math.abs(e.meas + e.est - billKwh) < e.ci ? ' (dans la marge d\'incertitude)' : '') + '</em>' : ''),
+    (billKwh ? '<em class="cost">Estimation fournisseur ' + e.Y + ' : ' + nf(billKwh,0) + ' kWh, projection ' + (e.meas + e.est >= billKwh ? '+' : '−') + nf(Math.abs(e.meas + e.est - billKwh),0) + ' kWh' + (e.ci != null && Math.abs(e.meas + e.est - billKwh) < e.ci ? ' (dans la marge d\'incertitude)' : '') + '</em>' : ''),
     billKwh ? billBadge((e.meas + e.est - billKwh) * tariff().kwh) : ''];
 }
 let YD = [];   // données annuelles pour le graphique
