@@ -931,7 +931,7 @@ function render() {
         // tendance : S+1 par rapport à la semaine mesurée S, S+2 par rapport à S+1
         (w === 0 ? (F && F.kwh != null && L && L.kwh > 0 ? trend((F.kwh - L.kwh) / L.kwh * 100) : '')
                  : (F && F.kwh != null && FC[0] && FC[0].kwh > 0 ? trend((F.kwh - FC[0].kwh) / FC[0].kwh * 100) : '')) + '</b>';
-      const det = F ? fr(F.start).slice(0,5) + ' → ' + fr(F.end).slice(0,5) + ' · ' + nf(F.dju,0) + ' DJU (T moy ' + nf(F.tm,0) + ' °C' + (F.nObs ? ', ' + F.nObs + ' j passés' : '') + ')' + (F.kwh == null ? ' · modèle : min. 3 périodes' : '') + (w === 0 ? (L && L.kwh > 0 ? ' · tendance vs S (sem. au ' + fr(L.end).slice(0,5) + ', hors four)' : '') : (FC[0] && FC[0].kwh > 0 ? ' · tendance vs S+1' : ''))
+      const det = F ? fr(F.start).slice(0,5) + ' → ' + fr(F.end).slice(0,5) + ' · ' + nf(F.dju,0) + ' DJU (T moy ' + nf(F.tm,0) + ' °C' + (F.nObs ? ', ' + F.nObs + ' j passés' : '') + ')' + (F.kwh == null ? ' · modèle : min. 3 périodes' : '') + (w === 0 ? (L && L.kwh > 0 ? ' · tendance vs sem. mesurée ' + fr(L.start).slice(0,5) + ' → ' + fr(L.end).slice(0,5) : '') : (FC[0] && FC[0].kwh > 0 ? ' · tendance vs S+1 ' + fr(FC[0].start).slice(0,5) + ' → ' + fr(FC[0].end).slice(0,5) : ''))
         : (fc ? 'au-delà de l\'horizon des prévisions météo' : 'prévisions météo non chargées');
       return '<div style="' + (w ? 'margin-top:8px;padding-top:8px;border-top:1px solid var(--line)' : '') + '">' + head + '<span>' + det + '</span></div>';
     })(FC[w])).join(''))([forecast(R, 0), forecast(R, 1)]) +
