@@ -925,14 +925,16 @@ function render() {
   const K = [
     {cls: 'c', html: '<i>Conso 7 jours</i><b>' + (L ? nf(L.tot,0) : '–') + '<small>kWh</small>' + trend(delta) + '</b><span>' + (L ? fr(L.start).slice(0,5) + ' → ' + fr(L.end).slice(0,5) + (L.kiln > 0.5 ? ' · dont ' + nf(L.kiln,0) + ' kWh de four' : '') + (delta != null ? ' · tendance vs sem. au ' + fr(Pv.end).slice(0,5) : '') : 'en attente de relevés') + '</span>' +
       '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:2px"><i>DJU 7 jours</i><b style="color:var(--p)">' + (L && L.dju != null ? nf(L.dju,0) : '–') + '</b><span>base ' + nf(base, base % 1 ? 1 : 0) + ' °C' + (L && L.tm != null ? ' · T moy ' + nf(L.tm,0) + ' °C' : '') + (djuCum ? ' · cumul ' + djuCum.Y + ' : ' + (djuCum.miss ? '≈ ' : '') + nf(djuCum.v,0) + ' DJU au ' + fr(djuCum.end).slice(0,5) : '') + '</span></div>'},
-    {html: '<i>Prévisions (hors four)</i>' + [0, 1].map(w => (F => {
+    {html: '<i>Prévisions (hors four)</i>' + (FC => [0, 1].map(w => (F => {
       const head = '<b style="display:flex;align-items:baseline;gap:6px;flex-wrap:wrap"><span style="font-size:15px;font-weight:600;color:var(--mut);min-width:34px">S+' + (w + 1) + '</span>' +
         (F && F.kwh != null ? nf(F.kwh,0) : '–') + '<small>' + (F && F.ci != null ? '± ' + nf(F.ci,0) + ' kWh' : 'kWh') + '</small>' +
-        (F && F.kwh != null && L && L.kwh > 0 ? trend((F.kwh - L.kwh) / L.kwh * 100) : '') + '</b>';
-      const det = F ? fr(F.start).slice(0,5) + ' → ' + fr(F.end).slice(0,5) + ' · ' + nf(F.dju,0) + ' DJU (T moy ' + nf(F.tm,0) + ' °C' + (F.nObs ? ', ' + F.nObs + ' j passés' : '') + ')' + (F.kwh == null ? ' · modèle : min. 3 périodes' : '')
+        // tendance : S+1 par rapport à la semaine mesurée S, S+2 par rapport à S+1
+        (w === 0 ? (F && F.kwh != null && L && L.kwh > 0 ? trend((F.kwh - L.kwh) / L.kwh * 100) : '')
+                 : (F && F.kwh != null && FC[0] && FC[0].kwh > 0 ? trend((F.kwh - FC[0].kwh) / FC[0].kwh * 100) : '')) + '</b>';
+      const det = F ? fr(F.start).slice(0,5) + ' → ' + fr(F.end).slice(0,5) + ' · ' + nf(F.dju,0) + ' DJU (T moy ' + nf(F.tm,0) + ' °C' + (F.nObs ? ', ' + F.nObs + ' j passés' : '') + ')' + (F.kwh == null ? ' · modèle : min. 3 périodes' : '') + (w === 0 ? (L && L.kwh > 0 ? ' · tendance vs S (sem. au ' + fr(L.end).slice(0,5) + ', hors four)' : '') : (FC[0] && FC[0].kwh > 0 ? ' · tendance vs S+1' : ''))
         : (fc ? 'au-delà de l\'horizon des prévisions météo' : 'prévisions météo non chargées');
       return '<div style="' + (w ? 'margin-top:8px;padding-top:8px;border-top:1px solid var(--line)' : '') + '">' + head + '<span>' + det + '</span></div>';
-    })(forecast(R, w))).join('') + (L && L.kwh > 0 ? '<span>tendance vs sem. au ' + fr(L.end).slice(0,5) + ' (hors four)</span>' : '') +
+    })(FC[w])).join(''))([forecast(R, 0), forecast(R, 1)]) +
       (fc && fc.key === locKey() ? '<span>Prévisions météo Open-Meteo ' + (fc.at ? 'du ' + new Date(fc.at).toLocaleString('fr-FR', {timeZone:'Europe/Paris', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}).replace(' ', ' à ') : '(date inconnue, rechargement en cours)') + '</span>' : '')},
     annual(P, R)
   ];
