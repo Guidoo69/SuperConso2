@@ -895,7 +895,16 @@ const trend = v => v == null || !isFinite(v) ? '' : '<em class="tr ' + (v >= 0 ?
 const css = v => { const e = $('probe'); e.style.color = 'var(' + v + ')'; return getComputedStyle(e).color; };
 let chT, chS, chG, chU, chY, chH;
 $('tScroll').addEventListener('input', () => { if (!chT) return; const v = +$('tScroll').value; chT.options.scales.x.min = v; chT.options.scales.x.max = v + 103; chT.update('none'); });
+// cumul des DJU depuis le 1er janvier de l'année du dernier relevé, jusqu'à ce relevé (base réglée)
+function djuCumul() {
+  if (!readings.length) return null;
+  const T = temps[locKey()] || {}, end = dn(readings[readings.length-1].d), Y = +ds(end).slice(0,4);
+  let v = 0, miss = 0;
+  for (let n = dn(Y + '-01-01'); n < end; n++) { const t = T[ds(n)]; if (t == null) { miss++; continue; } v += djuDay(t, base); }
+  return {Y, v, miss, end};
+}
 function render() {
+  const djuCum = djuCumul();
   showLoc();
   $('tR').innerHTML = readings.slice().reverse().map((r,k,arr) => {
     const prev = arr[k+1]; const dl = prev ? r.i - prev.i : null;
@@ -915,7 +924,7 @@ function render() {
   const delta = L && Pv && Pv.tot > 0 ? (L.tot - Pv.tot) / Pv.tot * 100 : null;
   const K = [
     {cls: 'c', html: '<i>Conso 7 jours</i><b>' + (L ? nf(L.tot,0) : '–') + '<small>kWh</small>' + trend(delta) + '</b><span>' + (L ? fr(L.start).slice(0,5) + ' → ' + fr(L.end).slice(0,5) + (L.kiln > 0.5 ? ' · dont ' + nf(L.kiln,0) + ' kWh de four' : '') + (delta != null ? ' · tendance vs sem. au ' + fr(Pv.end).slice(0,5) : '') : 'en attente de relevés') + '</span>' +
-      '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:2px"><i>DJU 7 jours</i><b style="color:var(--p)">' + (L && L.dju != null ? nf(L.dju,0) : '–') + '</b><span>base ' + nf(base, base % 1 ? 1 : 0) + ' °C' + (L && L.tm != null ? ' · T moy ' + nf(L.tm,0) + ' °C' : '') + '</span></div>'},
+      '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:2px"><i>DJU 7 jours</i><b style="color:var(--p)">' + (L && L.dju != null ? nf(L.dju,0) : '–') + '</b><span>base ' + nf(base, base % 1 ? 1 : 0) + ' °C' + (L && L.tm != null ? ' · T moy ' + nf(L.tm,0) + ' °C' : '') + (djuCum ? ' · cumul ' + djuCum.Y + ' : ' + (djuCum.miss ? '≈ ' : '') + nf(djuCum.v,0) + ' DJU au ' + fr(djuCum.end).slice(0,5) : '') + '</span></div>'},
     {html: '<i>Prévisions (hors four)</i>' + [0, 1].map(w => (F => {
       const head = '<b style="display:flex;align-items:baseline;gap:6px;flex-wrap:wrap"><span style="font-size:15px;font-weight:600;color:var(--mut);min-width:34px">S+' + (w + 1) + '</span>' +
         (F && F.kwh != null ? nf(F.kwh,0) : '–') + '<small>' + (F && F.ci != null ? '± ' + nf(F.ci,0) + ' kWh' : 'kWh') + '</small>' +
