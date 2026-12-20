@@ -1101,8 +1101,26 @@ function render() {
     const parts = [dTxt(kOn, nOn, 'en saison de chauffe'), dTxt(kOff, nOff, 'hors saison')].filter(Boolean);
     const kilnTxt = parts.length ? ' Semaines avec cuisson (triangles), écart par rapport aux semaines sans cuisson : ' + parts.join(' ; ') +
       '. Proche de 0 : la valeur par cuisson est bien calée ; positif partout : cuissons plus gourmandes que prévu ; négatif en saison de chauffe seulement : la chaleur du four allège le chauffage.' : '';
-    $('cus').textContent = 'Écart = conso hors four mesurée − conso prévue par le modèle (avec les DJU réels). Une courbe cumulée qui oscille autour d\'un niveau stable : comportement inchangé ; une pente durable : changement réel (montante = surconsommation, descendante = économie). Sur les ' + last.length + ' dernières semaines : ' + (mr >= 0 ? '+' : '−') + nf(Math.abs(mr),1) + ' kWh/sem en moyenne (' + (mr >= 0 ? '+' : '−') + nf(Math.abs(mp ? mr / mp * 100 : 0),0) + ' %).' + kilnTxt;
+    $('cus').textContent = 'Fond bleu : saison de chauffe (' + seasonLabel() + ') ; fond jaune : hors saison ; pointillés : changement d\'année. Écart = conso hors four mesurée − conso prévue par le modèle (avec les DJU réels). Une courbe cumulée qui oscille autour d\'un niveau stable : comportement inchangé ; une pente durable : changement réel (montante = surconsommation, descendante = économie). Sur les ' + last.length + ' dernières semaines : ' + (mr >= 0 ? '+' : '−') + nf(Math.abs(mr),1) + ' kWh/sem en moyenne (' + (mr >= 0 ? '+' : '−') + nf(Math.abs(mp ? mr / mp * 100 : 0),0) + ' %).' + kilnTxt;
+    // fond coloré par saison (bleu : saison de chauffe, jaune : hors saison) + séparateurs d'années
+    const seasOf = x => heating(x.p.start + 3);
+    const bgSeason = {id: 'bgSeason', beforeDatasetsDraw(ch) {
+      const {ctx, chartArea: A, scales: {x: X}} = ch; if (!A || !CU.length) return;
+      const half = CU.length > 1 ? (X.getPixelForValue(1) - X.getPixelForValue(0)) / 2 : 10;
+      const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+      const colOn = dark ? 'rgba(90,150,230,.16)' : 'rgba(60,120,210,.11)', colOff = dark ? 'rgba(230,190,60,.13)' : 'rgba(240,190,40,.14)';
+      ctx.save(); ctx.beginPath(); ctx.rect(A.left, A.top, A.width, A.height); ctx.clip();
+      let i = 0;
+      while (i < CU.length) { const on = seasOf(CU[i]); let j = i; while (j + 1 < CU.length && seasOf(CU[j+1]) === on) j++;
+        const x0 = X.getPixelForValue(i) - half, x1 = X.getPixelForValue(j) + half;
+        ctx.fillStyle = on ? colOn : colOff; ctx.fillRect(x0, A.top, x1 - x0, A.height); i = j + 1; }
+      ctx.strokeStyle = dark ? 'rgba(255,255,255,.35)' : 'rgba(0,0,0,.28)'; ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
+      ctx.fillStyle = dark ? 'rgba(255,255,255,.65)' : 'rgba(0,0,0,.55)'; ctx.font = '600 11px system-ui, sans-serif'; ctx.textBaseline = 'top';
+      for (let k = 1; k < CU.length; k++) { const y0 = ds(CU[k-1].p.start + 3).slice(0,4), y1 = ds(CU[k].p.start + 3).slice(0,4);
+        if (y0 !== y1) { const xx = X.getPixelForValue(k) - half; ctx.beginPath(); ctx.moveTo(xx, A.top); ctx.lineTo(xx, A.bottom); ctx.stroke(); ctx.fillText(y1, xx + 4, A.top + 4); } }
+      ctx.restore(); }};
     chU = new Chart($('cCus'), {
+      plugins: [bgSeason],
       data:{ labels: CU.map(x => fr(x.p.end)), datasets:[
         {type:'line', label:'Écart cumulé (kWh)', data:CU.map(x => +x.c.toFixed(1)), borderColor:cP, backgroundColor:cP, pointRadius:2, tension:.2, order:1},
         {type:'bar', label:'Écart de la semaine (kWh)', data:CU.map(x => +x.r.toFixed(1)), backgroundColor:CU.map(x => x.r >= 0 ? cC.replace('rgb(', 'rgba(').replace(')', ', .45)') : 'rgba(31,122,77,.45)'), order:2},
