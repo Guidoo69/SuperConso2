@@ -257,7 +257,10 @@ function doPost(e) {
       </div>
       <div class="hcoef" id="ecsOut" style="margin-bottom:12px"></div>
       <h2 style="font-size:17px;margin:16px 0 0">Diagnostic énergétique (estimation)</h2>
-      <label for="dpeAux">Éclairage + ventilation (kWh/an)</label><input type="number" id="dpeAux" step="10" min="0" inputmode="decimal">
+      <div class="row">
+        <div><label for="dpeAux">Éclairage + ventilation (kWh/an)</label><input type="number" id="dpeAux" step="10" min="0" inputmode="decimal"></div>
+        <div><label for="woodM3">Bois du poêle (m³/an, bûches de 30 cm en vrac)</label><input type="number" id="woodM3" step="0.1" min="0" placeholder="0" inputmode="decimal"></div>
+      </div>
       <div id="dpeOut" style="margin-bottom:12px"></div>
     </div>
     <div class="card">
@@ -339,7 +342,7 @@ const ds = n => new Date(n*DAY).toISOString().slice(0,10);
 const fr = n => { const s = ds(n); return s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(2,4); };
 const nf = (x, d=0) => x == null || isNaN(x) ? '–' : x.toLocaleString('fr-FR', {minimumFractionDigits:d, maximumFractionDigits:d});
 const load = (k, def) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch(e) { return def; } };
-const CFG_KEYS = ['loc', 'base', 'talon', 'winter', 'kva', 'priceHT', 'accise', 'aboHT', 'ctaHT', 'kilnE', 'surf', 'billKwh', 'ecs', 'dpeAux'];
+const CFG_KEYS = ['loc', 'base', 'talon', 'winter', 'kva', 'priceHT', 'accise', 'aboHT', 'ctaHT', 'kilnE', 'surf', 'billKwh', 'ecs', 'dpeAux', 'woodM3'];
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {}
   if (typeof cfgChanged === 'function' && CFG_KEYS.includes(k.slice(5))) cfgChanged(); };
 
@@ -854,7 +857,7 @@ function renderYears(R) {
     $('ecsOut').innerHTML = '<div><b>' + nf(E.tot,0) + ' kWh/an <small style="font-size:13px;font-weight:400;color:var(--mut)">soit ' + nf(E.tot * 7 / 365, 0) + ' kWh/7 j</small></b><span>' + nf(E.use,0) + ' kWh pour chauffer l\'eau (' + nf(E.v40/365,0) + ' L/j à 40 °C, soit ' + nf(E.vTank/365,0) + ' L/j du ballon) + ' + nf(E.loss,0) + ' kWh de pertes du ballon</span></div>' +
       '<div><b>' + nf(E.tot * TF.kwh, 0) + ' € TTC/an</b><span>' + nf(E.tot / 365, 1) + ' kWh/jour</span></div>' +
       '<div><b>' + (tot > 0 ? nf(E.tot / tot * 100, 1) + ' %' : '–') + '</b><span>de la conso ' + y1 + ' (hors pertes des tuyaux)</span></div>'; }
-  dpeRender(R, M);
+  dpeRender(R);
   $('tY').innerHTML = rows.join('') || '<tr><td colspan="4"><small>Aucune année couverte.</small></td></tr>';
 }
 
@@ -890,6 +893,8 @@ function cusum(P, R) {
 let surf = load('cdju.surf', null), bestTb = null;
 if (surf != null) $('surf').value = surf;
 $('surf').addEventListener('change', () => { const v = parseFloat($('surf').value); surf = isNaN(v) || v <= 0 ? null : v; save('cdju.surf', surf); render(); });
+let woodM3 = load('cdju.woodM3', null); if (woodM3 != null) $('woodM3').value = woodM3;
+$('woodM3').addEventListener('change', () => { const v = parseFloat($('woodM3').value); woodM3 = isNaN(v) || v <= 0 ? null : v; save('cdju.woodM3', woodM3); $('woodM3').value = woodM3 ?? ''; render(); });
 let dpeAux = load('cdju.dpeAux', null); const DPE_AUX = 700;
 $('dpeAux').value = dpeAux ?? DPE_AUX;
 $('dpeAux').addEventListener('change', () => { const v = parseFloat($('dpeAux').value); dpeAux = isNaN(v) || v === DPE_AUX ? null : v; save('cdju.dpeAux', dpeAux); $('dpeAux').value = dpeAux ?? DPE_AUX; render(); });
@@ -912,28 +917,36 @@ function djuCumul() {
 /* Diagnostic énergétique (méthode réglementaire : arrêté du 31 mars 2021 modifié)
    5 usages : chauffage, eau chaude, refroidissement, éclairage, auxiliaires (ventilation…) ; électroménager et four exclus.
    Énergie primaire = énergie finale × coefficient de l'électricité : 2,3 jusqu'en 2025, 1,9 en 2026 (arrêté du 13/08/2025), 1,7 à partir du 01/01/2027 (arrêté du 19/08/2026).
-   Émissions : 0,079 kgCO2/kWh (valeur du chauffage électrique, appliquée à tous les usages : borne haute).
+   Émissions (annexe 4 de l'arrêté du 15/09/2006), kgCO2/kWh : chauffage 0,079 ; eau chaude 0,065 ; éclairage 0,069 (appliqué aussi à la ventilation, comptée dans le même champ).
+   Les valeurs sont arrondies à l'entier inférieur avant comparaison aux seuils (annexe 5 de l'arrêté du 31/03/2021).
+   Bois bûches : coefficient d'énergie primaire 1 ; 0,030 kgCO2/kWh ; 1 680 kWh PCI par stère (arrêté du 15/09/2006).
+   1 m³ de bûches de 30 cm en vrac ≈ 0,7 stère (valeur d'usage, non réglementaire). */
+const WOOD = {st: 0.7, kwh: 1680};
+/* Chauffage électrique : mesuré sur les 12 mois finissant au dernier relevé.
    Classe = la plus mauvaise des deux (double seuil), seuils pour plus de 40 m² sous 800 m d'altitude. */
-const DPE = {cep: y => y >= 2027 ? 1.7 : y >= 2026 ? 1.9 : 2.3, ges: 0.079,
+const DPE = {cep: y => y >= 2027 ? 1.7 : y >= 2026 ? 1.9 : 2.3, ges: {ch: 0.079, ecs: 0.065, aux: 0.069, wood: 0.030},
   ep: [70, 110, 180, 250, 330, 420], co2: [6, 11, 30, 50, 70, 100], L: 'ABCDEFG',
   col: ['#009c6d', '#52b153', '#a5cc74', '#f4e70f', '#f0b50f', '#eb8235', '#d7221f']};
 const dpeCls = (v, th) => { let i = 0; while (i < th.length && v >= th[i]) i++; return i; };   // chaque seuil est un plancher
 const dpeTag = i => '<span style="display:inline-block;min-width:1.6em;text-align:center;padding:1px 6px;border-radius:6px;font-weight:700;color:' + (i >= 3 && i <= 4 ? '#222' : '#fff') + ';background:' + DPE.col[i] + '">' + DPE.L[i] + '</span>';
-function dpeRender(R, M) {
+function dpeRender(R) {
   const out = $('dpeOut');
-  if (!R || !(R.a > 0) || !M) { out.innerHTML = '<small>Il faut un modèle de chauffage (relevés en saison de chauffe).</small>'; return; }
-  let ch = 0;   // chauffage en année climatique normale (DJU moyens 2016–2025), comportement actuel
-  for (let n = dn('2025-01-01'); n < dn('2026-01-01'); n++) if (heating(n)) ch += R.a * (M[ds(n).slice(5)] ?? 0);
-  const E = ecsEstimate(), aux = dpeAux ?? DPE_AUX, fin = ch + E.tot + aux;
+  if (!R) { out.innerHTML = '<small>Il faut un modèle de chauffage (relevés en saison de chauffe).</small>'; return; }
+  const n1 = dn(readings[readings.length-1].d), n0 = n1 - 365;
+  if (dn(readings[0].d) > n0) { out.innerHTML = '<small>Il faut 12 mois de relevés pour ce calcul.</small>'; return; }
+  // compteur − four − talon, sur les jours de la saison de chauffe
+  let ch = 0; for (let n = n0; n < n1; n++) if (heating(n)) ch += indexAt(n+1) - indexAt(n) - (kilnAt(n+1) - kilnAt(n)) - R.t(n);
+  ch = Math.max(0, ch);
+  const E = ecsEstimate(), aux = dpeAux ?? DPE_AUX, elec = ch + E.tot + aux, wood = (woodM3 || 0) * WOOD.st * WOOD.kwh, fin = elec + wood;
   if (!surf) { out.innerHTML = '<small>Énergie finale des 5 usages : ' + nf(fin,0) + ' kWh/an. Renseigne la surface habitable (carte Signature énergétique) pour obtenir l\'étiquette.</small>'; return; }
-  const Y = new Date().getFullYear(), row = y => { const ep = fin * DPE.cep(y) / surf, co2 = fin * DPE.ges / surf, ie = dpeCls(ep, DPE.ep), ic = dpeCls(co2, DPE.co2); return {ep, co2, ie, ic, i: Math.max(ie, ic)}; };
+  const Y = new Date().getFullYear(), row = y => { const ep = Math.floor((elec * DPE.cep(y) + wood) / surf), co2 = Math.floor((ch * DPE.ges.ch + E.tot * DPE.ges.ecs + aux * DPE.ges.aux + wood * DPE.ges.wood) / surf), ie = dpeCls(ep, DPE.ep), ic = dpeCls(co2, DPE.co2); return {ep, co2, ie, ic, i: Math.max(ie, ic)}; };
   const a = row(Y);
   out.innerHTML = '<div class="hcoef">' +
-    '<div><b>' + nf(a.ep,0) + ' kWhEP/m²/an ' + dpeTag(a.i) + '</b><span>coefficient ' + nf(DPE.cep(Y),1) + ' (' + Y + ') · énergie ' + DPE.L[a.ie] + ', climat ' + DPE.L[a.ic] + ' (' + nf(a.co2,1) + ' kgCO2/m²/an)</span></div>' +
-    '<div><b>' + nf(fin,0) + ' kWh/an</b><span>énergie finale : chauffage ' + nf(ch,0) + ' (année climatique moyenne) + eau chaude ' + nf(E.tot,0) + ' + éclairage et ventilation ' + nf(aux,0) + ', pour ' + nf(surf,0) + ' m²</span></div></div>' +
+    '<div><b>' + nf(a.ep,0) + ' kWhEP/m²/an ' + dpeTag(a.i) + '</b><span>coefficient électricité ' + nf(DPE.cep(Y),1) + ' (' + Y + ')' + (wood ? ', bois 1' : '') + ' · énergie ' + DPE.L[a.ie] + ', climat ' + DPE.L[a.ic] + ' (' + nf(a.co2,0) + ' kgCO2/m²/an)</span></div>' +
+    '<div><b>' + nf(fin,0) + ' kWh/an</b><span>énergie finale du ' + frDate(ds(n0)) + ' au ' + frDate(ds(n1)) + ' : chauffage électrique ' + nf(ch,0) + (wood ? ' + bois ' + nf(wood,0) : '') + ' + eau chaude ' + nf(E.tot,0) + ' + éclairage et ventilation ' + nf(aux,0) + ', pour ' + nf(surf,0) + ' m²</span></div></div>' +
     '<div style="display:flex;gap:3px;margin:10px 0 4px">' + DPE.L.split('').map((l, i) => '<span style="flex:1;text-align:center;padding:3px 0;border-radius:4px;font-size:12px;font-weight:700;color:' + (i >= 3 && i <= 4 ? '#222' : '#fff') + ';background:' + DPE.col[i] + ';opacity:' + (i === a.i ? 1 : .35) + '">' + l + '</span>').join('') + '</div>' +
     '<small>Seuils (kWhEP/m²/an) : A &lt; 70, B &lt; 110, C &lt; 180, D &lt; 250, E &lt; 330, F &lt; 420, G au-delà ; climat (kgCO2/m²/an) : 6, 11, 30, 50, 70, 100 ; la classe retenue est la plus mauvaise des deux. ' +
-    'Estimation à partir de ta consommation réelle (comportement et consignes actuels), pas un DPE officiel : le DPE réglementaire est un calcul conventionnel à partir du bâti (méthode 3CL, 19 °C).' +
+    'Chauffage électrique = compteur − four − talon, sur les 12 derniers mois, sans correction du climat. Bois : 1 m³ en vrac ≈ 0,7 stère ≈ ' + nf(WOOD.st * WOOD.kwh,0) + ' kWh. Estimation à partir de ta consommation réelle (comportement et consignes actuels), pas un DPE officiel : le DPE réglementaire est un calcul conventionnel à partir du bâti (méthode 3CL, 19 °C).' +
     (surf < 40 ? ' Attention : sous 40 m², les seuils réglementaires sont abaissés et ne sont pas appliqués ici.' : '') + '</small>';
 }
 function render() {
