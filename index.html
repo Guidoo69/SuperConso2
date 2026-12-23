@@ -927,10 +927,9 @@ function dpeRender(R, M) {
   const E = ecsEstimate(), aux = dpeAux ?? DPE_AUX, fin = ch + E.tot + aux;
   if (!surf) { out.innerHTML = '<small>Énergie finale des 5 usages : ' + nf(fin,0) + ' kWh/an. Renseigne la surface habitable (carte Signature énergétique) pour obtenir l\'étiquette.</small>'; return; }
   const Y = new Date().getFullYear(), row = y => { const ep = fin * DPE.cep(y) / surf, co2 = fin * DPE.ges / surf, ie = dpeCls(ep, DPE.ep), ic = dpeCls(co2, DPE.co2); return {ep, co2, ie, ic, i: Math.max(ie, ic)}; };
-  const a = row(Y), b = row(2027);
+  const a = row(Y);
   out.innerHTML = '<div class="hcoef">' +
     '<div><b>' + nf(a.ep,0) + ' kWhEP/m²/an ' + dpeTag(a.i) + '</b><span>coefficient ' + nf(DPE.cep(Y),1) + ' (' + Y + ') · énergie ' + DPE.L[a.ie] + ', climat ' + DPE.L[a.ic] + ' (' + nf(a.co2,1) + ' kgCO2/m²/an)</span></div>' +
-    (Y < 2027 ? '<div><b>' + nf(b.ep,0) + ' kWhEP/m²/an ' + dpeTag(b.i) + '</b><span>à partir du 01/01/2027 (coefficient 1,7)</span></div>' : '') +
     '<div><b>' + nf(fin,0) + ' kWh/an</b><span>énergie finale : chauffage ' + nf(ch,0) + ' (année climatique moyenne) + eau chaude ' + nf(E.tot,0) + ' + éclairage et ventilation ' + nf(aux,0) + ', pour ' + nf(surf,0) + ' m²</span></div></div>' +
     '<div style="display:flex;gap:3px;margin:10px 0 4px">' + DPE.L.split('').map((l, i) => '<span style="flex:1;text-align:center;padding:3px 0;border-radius:4px;font-size:12px;font-weight:700;color:' + (i >= 3 && i <= 4 ? '#222' : '#fff') + ';background:' + DPE.col[i] + ';opacity:' + (i === a.i ? 1 : .35) + '">' + l + '</span>').join('') + '</div>' +
     '<small>Seuils (kWhEP/m²/an) : A &lt; 70, B &lt; 110, C &lt; 180, D &lt; 250, E &lt; 330, F &lt; 420, G au-delà ; climat (kgCO2/m²/an) : 6, 11, 30, 50, 70, 100 ; la classe retenue est la plus mauvaise des deux. ' +
