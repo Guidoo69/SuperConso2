@@ -1,6 +1,6 @@
 {
-  "name": "Suivi conso électrique & DJU",
-  "short_name": "Conso DJU",
+  "name": "SuperConso 2",
+  "short_name": "SuperConso 2",
   "description": "Relevés de compteur, consommation sur 7 jours et degrés-jours unifiés",
   "lang": "fr",
   "start_url": "./",

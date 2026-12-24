@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Suivi conso électrique & DJU</title>
+<title>SuperConso 2</title>
 <!-- app installable : écran d'accueil iPhone, Dock du Mac -->
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Conso DJU">
+<meta name="apple-mobile-web-app-title" content="SuperConso 2">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#eaf2f8" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1217" media="(prefers-color-scheme: dark)">
@@ -178,8 +178,7 @@ function doPost(e) {
 </script>
 
 <header>
-  <h1>Consommation électrique et degrés-jours</h1>
-  <p class="sub">Relevés d'index → conso par période de 7 jours, comparée aux DJU (méthode météo, base réglable).</p>
+  <h1>SuperConso 2</h1>
 </header>
 <div class="kpis-band"><div class="kpis" id="kpis"></div></div>
 <div id="probe"></div>
@@ -231,7 +230,7 @@ function doPost(e) {
       <div class="row">
         <div><label for="kva">Puissance (kVA)</label><input type="number" id="kva" step="1" min="3" max="36" value="14" inputmode="decimal"></div>
         <div><label for="price">Prix kWh € HT (hors accise)</label><input type="number" id="price" step="0.0001" min="0" placeholder="auto" inputmode="decimal"></div>
-        <div><label for="accise">Accise € HT / kWh</label><input type="number" id="accise" step="0.00001" min="0" inputmode="decimal"></div>
+        <div><label for="accise">Accise € HT / kWh</label><input type="number" id="accise" step="0.00001" min="0" placeholder="auto" inputmode="decimal"></div>
       </div>
       <div class="row">
         <div><label for="aboM">Abonnement € HT / mois</label><input type="number" id="aboM" step="0.01" min="0" placeholder="auto" inputmode="decimal"></div>
@@ -408,7 +407,7 @@ function kilnAt(n) {
 const TRV_FALLBACK = {date: '2026-08-01', src: 'grille intégrée', rows: [[3,145.76,0.2001],[6,190.81,0.2001],[9,239.84,0.1985],[12,286.86,0.1985],[15,330.57,0.1985]]};
 let trv = load('cdju.trv', null) || TRV_FALLBACK;
 // tout est saisi et affiché HT ; la TVA (20 %) n'est appliquée qu'au total
-// accise : € HT/kWh, ménages ≤ 36 kVA, depuis le 01/08/2026 · CTA : 15 % de la part fixe du TURPE 7 (option Base, au 01/08/2026)
+// accise : déduite de la grille CRE (TTC / 1,2 − HT) ; valeur de secours au 01/08/2026 · CTA : 15 % de la part fixe du TURPE 7 (option Base, au 01/08/2026)
 const TAX = {accise: 0.03062, tva: 0.20};
 // grille TotalEnergies Online option Base au 01/12/2026 (= tarif réglementé) : [kVA, abonnement € HT/mois, abonnement € TTC/mois]
 // le TTC de l'abonnement contient la CTA : CTA HT/mois = TTC / 1,2 − HT
@@ -420,29 +419,30 @@ let accise = load('cdju.accise', null), aboM = load('cdju.aboHT', null), cta = l
 if (billKwh != null) $('billKwh').value = billKwh;
 $('billKwh').addEventListener('change', () => { const v = parseFloat($('billKwh').value); billKwh = isNaN(v) || v <= 0 ? null : v; save('cdju.billKwh', billKwh); render(); });
 $('kva').value = kva; if (priceHT != null) $('price').value = priceHT;
-$('accise').value = accise ?? TAX.accise; if (aboM != null) $('aboM').value = aboM; if (cta != null) $('cta').value = cta;
+if (accise != null) $('accise').value = accise; if (aboM != null) $('aboM').value = aboM; if (cta != null) $('cta').value = cta;
 $('kva').addEventListener('change', () => { const v = parseFloat($('kva').value); kva = isNaN(v) ? 14 : Math.min(36, Math.max(3, v)); save('cdju.kva', kva); render(); });
 $('price').addEventListener('change', () => { const v = parseFloat($('price').value); priceHT = isNaN(v) ? null : v; save('cdju.priceHT', priceHT); render(); });
-$('accise').addEventListener('change', () => { const v = parseFloat($('accise').value), x = isNaN(v) || v === TAX.accise ? null : v;   // vide = valeur par défaut
-  accise = x; save('cdju.accise', x); $('accise').value = x ?? TAX.accise; render(); });
+$('accise').addEventListener('change', () => { const v = parseFloat($('accise').value); accise = isNaN(v) ? null : v; save('cdju.accise', accise); render(); });   // vide = automatique (CRE)
 $('aboM').addEventListener('change', () => { const v = parseFloat($('aboM').value); aboM = isNaN(v) ? null : v; save('cdju.aboHT', aboM); render(); });   // vide = grille selon la puissance
 $('cta').addEventListener('change', () => { const v = parseFloat($('cta').value); cta = isNaN(v) ? null : v; save('cdju.ctaHT', cta); render(); });   // vide = calcul automatique
 function tariff() {
   const rows = trv.rows.slice().sort((a,b) => a[0] - b[0]);
   const exact = rows.find(r => r[0] === kva);
   let lo = rows.filter(r => r[0] <= kva).pop() || rows[0], hi = rows.find(r => r[0] >= kva) || rows[rows.length-1];
-  const r = exact || lo, ac = accise ?? TAX.accise;
-  // prix HT hors accise du tarif réglementé, déduit du prix TTC de la CRE : TTC = (HT + accise) × 1,2
-  const autoHT = r[2] / (1 + TAX.tva) - ac, ht = priceHT ?? autoHT;
+  // grille CRE : TTC = (HT + accise) × 1,2 → accise = TTC / 1,2 − HT
+  const r = exact || lo, autoAc = r[3] != null ? r[2] / (1 + TAX.tva) - r[3] : TAX.accise, ac = accise ?? autoAc;
+  const autoHT = r[3] != null ? r[3] : r[2] / (1 + TAX.tva) - TAX.accise, ht = priceHT ?? autoHT;
   const kwhHT = ht + ac, abo = (aboM ?? aboAuto()) * 12, c = cta ?? ctaAuto();
   // kwh : coût TTC d'un kWh, pour les résultats en € (four, eau chaude…) ; tous les tarifs affichés restent HT
-  return {kwh: kwhHT * (1 + TAX.tva), kwhHT, ht, ac, autoHT, abo, cta: c, aboAuto: aboAuto(), ctaAuto: ctaAuto(), fixed: abo + c, tva: TAX.tva};
+  return {kwh: kwhHT * (1 + TAX.tva), kwhHT, ht, ac, autoAc, autoHT, abo, cta: c, aboAuto: aboAuto(), ctaAuto: ctaAuto(), fixed: abo + c, tva: TAX.tva};
 }
 const frDate = iso => iso.slice(8,10) + '/' + iso.slice(5,7) + '/' + iso.slice(0,4);
 const num = v => typeof v === 'number' ? v : parseFloat(String(v).replace(/\s/g,'').replace(',', '.'));
 const isoDate = v => { const s = String(v); return /^\d{2}\/\d{2}\/\d{4}/.test(s) ? s.slice(6,10) + '-' + s.slice(3,5) + '-' + s.slice(0,2) : s.slice(0,10); };
+// la CRE publie certaines dates avec jour et mois inversés (2026-01-08 pour le 1er août) ; un barème commence toujours le 1er du mois
+const creDate = v => { const d = isoDate(v); return d.slice(5,7) === '01' && d.slice(8,10) !== '01' ? d.slice(0,4) + '-' + d.slice(8,10) + '-01' : d; };
 function parseTrv(rows) {        // rows : objets {DATE_DEBUT, P_SOUSCRITE, PART_FIXE_TTC, PART_VARIABLE_TTC}
-  const r = rows.map(o => ({d: isoDate(o.DATE_DEBUT), p: num(o.P_SOUSCRITE), a: num(o.PART_FIXE_TTC), k: num(o.PART_VARIABLE_TTC), h: num(o.PART_VARIABLE_HT)})).filter(o => o.d && !isNaN(o.p) && !isNaN(o.a) && !isNaN(o.k));
+  const r = rows.map(o => ({d: creDate(o.DATE_DEBUT), p: num(o.P_SOUSCRITE), a: num(o.PART_FIXE_TTC), k: num(o.PART_VARIABLE_TTC), h: num(o.PART_VARIABLE_HT)})).filter(o => o.d && o.d <= new Date().toISOString().slice(0,10) && !isNaN(o.p) && !isNaN(o.a) && !isNaN(o.k));
   if (!r.length) return null;
   const last = r.reduce((m,o) => o.d > m ? o.d : m, '');
   const cur = r.filter(o => o.d === last).map(o => isNaN(o.h) ? [o.p, o.a, o.k] : [o.p, o.a, o.k, o.h]);
@@ -961,11 +961,12 @@ function render() {
   const P = periods(), R = regress(P), L = P[P.length-1], Pv = P[P.length-2];
   renderYears(R);
   { const TF = tariff();
-    $('tarifNote').textContent = 'Valeurs HT. kWh : ' + nf(TF.ht,4) + ' € + accise ' + nf(TF.ac,5) + ' € = ' + nf(TF.kwhHT,4) + ' € HT (' +
+    $('tarifNote').textContent = 'Valeurs HT. kWh : ' + nf(TF.ht,4) + ' € + accise ' + nf(TF.ac,5) + ' €' + (accise != null ? ' (saisie)' : '') + ' = ' + nf(TF.kwhHT,4) + ' € HT (' +
       (priceHT != null ? 'prix saisi ; réglementé : ' + nf(TF.autoHT,4) + ' €' : 'tarif réglementé option Base au ' + frDate(trv.date) + ', ' + trv.src + (trv.fetched ? ', relevé le ' + frDate(trv.fetched) : '')) + ') · ' +
       'abonnement ' + nf(TF.abo,2) + ' € HT/an · CTA ' + nf(TF.cta,2) + ' € HT/an' + (cta != null ? ' (saisie)' : '') + (aboM == null || cta == null ? ' (grille TotalEnergies du ' + frDate(ABO_GRID.date) + ', ' + nf(aboRow()[0],0) + ' kVA)' : '') +
       '. La TVA de 20 % est appliquée au total. Champs vidés = valeurs par défaut.';
     $('cta').placeholder = 'auto : ' + nf(TF.ctaAuto,2); $('aboM').placeholder = 'auto : ' + nf(TF.aboAuto,2);
+    $('accise').placeholder = 'auto : ' + nf(TF.autoAc,5);
     $('price').placeholder = 'auto : ' + nf(TF.autoHT,4); }
   const delta = L && Pv && Pv.tot > 0 ? (L.tot - Pv.tot) / Pv.tot * 100 : null;
   const K = [
@@ -1133,8 +1134,7 @@ function render() {
   const H = R && R.a > 0 ? R.a * 1000 / 24 : null;
   $('hco').innerHTML = H == null ? '<small>Coefficient de déperdition : il faut un modèle à pente positive.</small>' :
     '<div><b>' + nf(H,0) + ' W/K</b><span>Coefficient de déperdition apparent : ' + nf(R.a,2) + ' kWh/DJU × 1000/24, base ' + nf(base,1) + ' °C</span></div>' +
-    (surf ? '<div><b>' + nf(H / surf, 2) + ' W/(K·m²)</b><span>Ramené à ' + nf(surf,0) + ' m² chauffés</span></div>' : '') +
-    '<div><b>≈ ' + nf(R.a * 197, 0) + ' kWh/an</b><span>Économie pour 1 °C de consigne en moins sur la saison de chauffe (197 j)</span></div>';
+    (surf ? '<div><b>' + nf(H / surf, 2) + ' W/(K·m²)</b><span>Ramené à ' + nf(surf,0) + ' m² chauffés</span></div>' : '');
 
   /* CUSUM */
   const CU = cusum(P, R);
